@@ -1,6 +1,3 @@
---!optimize 2
---!native
-
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SharedEngine = ReplicatedStorage:WaitForChild("SharedEngine")
 
@@ -17,83 +14,30 @@ local PI = math.pi
 local TAU = math.pi * 2
 
 -- Normalize angle to [-PI, PI]
-local function normalizeAngle(angle: number): number
+local function normalizeAngle(angle)
     return ((angle + PI) % TAU + TAU) % TAU - PI
 end
 
--- Helper: Locate ModuleScript dynamically by signature
-local function findRawModule(signatureCheck: (any) -> boolean): (ModuleScript?, any?)
-    for _, desc in ipairs(SharedEngine:GetDescendants()) do
-        if desc:IsA("ModuleScript") then
-            local ok, result = pcall(require, desc)
-            if ok and type(result) == "table" and signatureCheck(result) then
-                return desc, result
-            end
+-- Dynamic lookup for RageEngine ("t")
+local rageEngine = nil
+for _, desc in ipairs(SharedEngine:GetDescendants()) do
+    if desc:IsA("ModuleScript") then
+        local ok, result = pcall(require, desc)
+        if ok and type(result) == "table" and typeof(result.GetResolvedEnemyYaw) == "function" and typeof(result.FireAimbotEvent) == "function" then
+            rageEngine = result
+            break
         end
     end
-    return nil, nil
 end
-
--- 1. Locate RageEngine ("t")
-local _, rageEngine = findRawModule(function(mod)
-    return typeof(mod.GetResolvedEnemyYaw) == "function" and typeof(mod.FireAimbotEvent) == "function"
-end)
 
 assert(rageEngine, "[-] RageEngine module not found in SharedEngine")
 
 --------------------------------------------------------------------------------
 -- Resolver State Machine & Records
 --------------------------------------------------------------------------------
-type ResolverRecord = {
-    misses: number,
-    cycleIndex: number,
-    side: number,
-    baseSide: number,
-    lastHitSide: number?,
-    lastHitOffsetDeg: number?,
-    lastHitTime: number,
-    lastMissTime: number,
-    detectedMode: string,
-    lastResolvedOffsetDeg: number,
+local records = table.create(257)
 
-    -- Kinematics & Velocity
-    lastEnemyPos: Vector3?,
-    lastEnemyTime: number,
-    resolvedSpeed: number,
-    isMoving: boolean,
-    lastMoveTime: number,
-    nextLbyUpdateTime: number,
-
-    -- Eye Yaw & Defensive Flick Detection
-    lastEyeYaw: number?,
-    lastEyeYawTime: number,
-    defensiveActive: boolean,
-    defensiveTicks: number,
-    preDefensiveEyeYaw: number?,
-    defensiveFlickYaw: number?,
-
-    -- Jitter Detection & Clusters
-    jitterDetected: boolean,
-    jitterType: string,
-    jitterClusterPos: number,
-    jitterClusterNeg: number,
-    jitterMean: number,
-    lastJitterTime: number,
-    twistHistory: { number },
-    twistHistoryIdx: number,
-    twistHistoryCount: number,
-
-    -- Frame Caching
-    cachedTime: number,
-    cachedEyeYaw: number?,
-    cachedNetTwist: number?,
-    cachedYaw: number?,
-    cachedTwist: number?,
-}
-
-local records: { [number]: ResolverRecord } = table.create(257)
-
-local function initRecord(): ResolverRecord
+local function initRecord()
     local hist = table.create(16, 0)
     return {
         misses = 0,
@@ -144,7 +88,7 @@ end
 --------------------------------------------------------------------------------
 local CustomResolver = {}
 
-function CustomResolver.ResetResolverState(slot: number?)
+function CustomResolver.ResetResolverState(slot)
     if slot ~= nil then
         records[slot] = initRecord()
     else
@@ -154,25 +98,17 @@ function CustomResolver.ResetResolverState(slot: number?)
     end
 end
 
-function CustomResolver.GetResolverState(slot: number): ResolverRecord?
+function CustomResolver.GetResolverState(slot)
     return records[slot]
 end
 
-function CustomResolver.GetResolvedEnemyPitch(slot: number?, rawPitch: number?): number
+function CustomResolver.GetResolvedEnemyPitch(slot, rawPitch)
     local p = rawPitch or 0
     if p ~= p then p = 0 end
     return clamp(p, -1.55, 1.55)
 end
 
-function CustomResolver.GetResolvedEnemyYaw(
-    slot: number,
-    a2: number?,
-    a3: any,
-    enemyPos: Vector3?,
-    localPos: Vector3?,
-    netTwist: number?,
-    currentTimeArg: number?
-): (number, number)
+function CustomResolver.GetResolvedEnemyYaw(slot, a2, a3, enemyPos, localPos, netTwist, currentTimeArg)
     local curTime = currentTimeArg or clock()
     local rec = records[slot]
     if not rec then
@@ -180,7 +116,7 @@ function CustomResolver.GetResolvedEnemyYaw(
         records[slot] = rec
     end
 
-    -- Resolving parameters matching engine conventions
+    -- Determine correct eyeYaw
     local eyeYaw = if typeof(a3) == "number" then a3 else (a2 or 0)
     if eyeYaw ~= eyeYaw then eyeYaw = 0 end
 
@@ -188,7 +124,7 @@ function CustomResolver.GetResolvedEnemyYaw(
     local vDelta = normalizeAngle(eyeYaw - (a2 or 0))
     local activeTwist = twist or vDelta
 
-    -- 1. Cache lookup
+    -- Frame cache lookup
     if rec.cachedTime > 0 and (curTime - rec.cachedTime < 0.015) 
         and rec.cachedEyeYaw == eyeYaw 
         and rec.cachedNetTwist == twist 
@@ -197,7 +133,18 @@ function CustomResolver.GetResolvedEnemyYaw(
         return rec.cachedYaw, rec.cachedTwist or 0
     end
 
-    -- 2. Kinematic Speed Tracking
+    -- Helper to commit and cache result
+    local function commit(resYaw, resTwist, mode)
+        rec.cachedTime = curTime
+        rec.cachedEyeYaw = eyeYaw
+        rec.cachedNetTwist = twist
+        rec.cachedYaw = resYaw
+        rec.cachedTwist = resTwist
+        rec.detectedMode = mode
+        return resYaw, resTwist
+    end
+
+    -- 1. Kinematic Velocity Tracking
     local speed = 0
     if enemyPos and rec.lastEnemyPos and rec.lastEnemyTime > 0 then
         local dt = curTime - rec.lastEnemyTime
@@ -213,18 +160,7 @@ function CustomResolver.GetResolvedEnemyYaw(
         rec.resolvedSpeed = speed
     end
 
-    -- Helper to commit and cache result
-    local function commit(resYaw: number, resTwist: number, mode: string): (number, number)
-        rec.cachedTime = curTime
-        rec.cachedEyeYaw = eyeYaw
-        rec.cachedNetTwist = twist
-        rec.cachedYaw = resYaw
-        rec.cachedTwist = resTwist
-        rec.detectedMode = mode
-        return resYaw, resTwist
-    end
-
-    -- 3. Moving target resolution (> 1.2 studs/s breaks desync)
+    -- 2. Moving Target Resolution
     if speed > 1.2 then
         rec.isMoving = true
         rec.lastMoveTime = curTime
@@ -239,7 +175,7 @@ function CustomResolver.GetResolvedEnemyYaw(
         end
     end
 
-    -- 4. Standing LBY periodic update prediction (1.1s cycle, 0.12s window)
+    -- 3. Standing LBY Update Window Predictor
     if rec.nextLbyUpdateTime > 0 and curTime >= rec.nextLbyUpdateTime then
         if curTime - rec.nextLbyUpdateTime < 0.12 then
             rec.lastResolvedOffsetDeg = 0
@@ -249,7 +185,7 @@ function CustomResolver.GetResolvedEnemyYaw(
         end
     end
 
-    -- 5. Defensive Anti-Aim / Flick Detection (yaw jumps > 100°)
+    -- 4. Defensive Anti-Aim / Flick Detection
     local yawDelta = if rec.lastEyeYaw then abs(normalizeAngle(eyeYaw - rec.lastEyeYaw)) else 0
     if yawDelta > 1.745 then
         rec.defensiveTicks = 5
@@ -259,7 +195,7 @@ function CustomResolver.GetResolvedEnemyYaw(
         end
         rec.defensiveFlickYaw = eyeYaw
     elseif rec.defensiveTicks > 0 then
-        rec.defensiveTicks -= 1
+        rec.defensiveTicks = rec.defensiveTicks - 1
         if rec.defensiveTicks <= 0 then
             rec.defensiveActive = false
             rec.preDefensiveEyeYaw = nil
@@ -296,7 +232,7 @@ function CustomResolver.GetResolvedEnemyYaw(
         end
     end
 
-    -- 6. Jitter Analysis (Track sign switches in 16-tick sliding window)
+    -- 5. Jitter Analysis (16-tick sliding window)
     rec.twistHistory[rec.twistHistoryIdx] = activeTwist
     rec.twistHistoryIdx = (rec.twistHistoryIdx % 16) + 1
     rec.twistHistoryCount = min(16, rec.twistHistoryCount + 1)
@@ -311,17 +247,17 @@ function CustomResolver.GetResolvedEnemyYaw(
 
         for j = 1, count do
             local val = rec.twistHistory[j]
-            totalSum += val
-            local curSign = if val > 0.08 then 1 elseif val < -0.08 then -1 else 0
+            totalSum = totalSum + val
+            local curSign = if val > 0.08 then 1 else (if val < -0.08 then -1 else 0)
             if curSign > 0 then
-                posSum += val
-                posCount += 1
+                posSum = posSum + val
+                posCount = posCount + 1
             elseif curSign < 0 then
-                negSum += val
-                negCount += 1
+                negSum = negSum + val
+                negCount = negCount + 1
             end
             if lastSign ~= 0 and curSign ~= 0 and curSign ~= lastSign then
-                signFlips += 1
+                signFlips = signFlips + 1
             end
             if curSign ~= 0 then
                 lastSign = curSign
@@ -335,14 +271,14 @@ function CustomResolver.GetResolvedEnemyYaw(
             rec.jitterMean = totalSum / count
             rec.jitterClusterPos = posSum / posCount
             rec.jitterClusterNeg = negSum / negCount
-            rec.jitterType = if flipRatio > 0.65 then "2way" elseif flipRatio > 0.35 then "delayed" else "random"
+            rec.jitterType = if flipRatio > 0.65 then "2way" else (if flipRatio > 0.35 then "delayed" else "random")
         elseif curTime - (rec.lastJitterTime or 0) > 1.2 then
             rec.jitterDetected = false
             rec.jitterType = "none"
         end
     end
 
-    -- 7. Jitter Resolver Logic
+    -- 6. Jitter Resolver Logic
     if rec.jitterDetected and rec.jitterType ~= "none" then
         local jStage = rec.misses % 5
         local posDeg = round(deg(rec.jitterClusterPos or 1.01229))
@@ -357,13 +293,13 @@ function CustomResolver.GetResolvedEnemyYaw(
                 resolvedOffsetDeg = rec.lastHitOffsetDeg
                 rec.detectedMode = "jitter_hit_memory"
             else
-                local sign = if twist and twist > 0.08 then 1 elseif twist and twist < -0.08 then -1 else 1
+                local sign = if twist and twist > 0.08 then 1 else (if twist and twist < -0.08 then -1 else 1)
                 resolvedOffsetDeg = if sign > 0 then -posDeg else -negDeg
                 rec.detectedMode = "jitter_phase_predict"
             end
         elseif jStage == 1 then
             if rec.jitterType == "2way" then
-                local sign = if twist and twist > 0.08 then 1 elseif twist and twist < -0.08 then -1 else 1
+                local sign = if twist and twist > 0.08 then 1 else (if twist and twist < -0.08 then -1 else 1)
                 resolvedOffsetDeg = if sign > 0 then negDeg else posDeg
             else
                 resolvedOffsetDeg = if (rec.lastResolvedOffsetDeg or 58) > 0 then negDeg else posDeg
@@ -385,18 +321,16 @@ function CustomResolver.GetResolvedEnemyYaw(
         return commit(normalizeAngle(eyeYaw - radOffset), radOffset, rec.detectedMode)
     end
 
-    -- 8. Standard / Asymmetrical Desync Resolver
+    -- 7. Standard / Asymmetrical Desync Resolver
     local deltaDeg = if twist and abs(twist) >= 1.25 then 86 else 58
     local finalOffsetDeg = deltaDeg
 
-    -- Hit memory TTL (5 seconds)
     if rec.misses == 0 and rec.lastHitSide ~= nil and (curTime - (rec.lastHitTime or 0) < 5) then
         rec.side = rec.lastHitSide
         rec.baseSide = rec.side
         finalOffsetDeg = rec.lastHitOffsetDeg or (rec.side * deltaDeg)
         rec.detectedMode = "memory_hit"
     elseif twist and abs(twist) >= 0.12 then
-        -- Exact net twist inversion
         local exactDeg = clamp(round(deg(-twist)), -86, 86)
         local sign = if twist > 0 then -1 else 1
         rec.side = sign
@@ -406,7 +340,6 @@ function CustomResolver.GetResolvedEnemyYaw(
             finalOffsetDeg = exactDeg
             rec.detectedMode = "net_twist_exact"
         else
-            -- Structured recovery on miss without breaking steady angles
             local brute = rec.misses % 5
             if brute == 1 then
                 finalOffsetDeg = -sign * deltaDeg
@@ -426,7 +359,6 @@ function CustomResolver.GetResolvedEnemyYaw(
             end
         end
     else
-        -- Zero/low delta fallback
         if abs(vDelta) > 0.25 then
             local vSign = if vDelta > 0.25 then -1 else 1
             rec.side = vSign
@@ -466,8 +398,8 @@ rageEngine.FireAimbotEvent = function(eventName, data)
                 rec.lastHitTime = data.time or clock()
                 rec.cachedTime = 0
             elseif eventName == "aim_miss" and data.reason == "resolver" then
-                rec.misses += 1
-                rec.cycleIndex += 1
+                rec.misses = rec.misses + 1
+                rec.cycleIndex = rec.cycleIndex + 1
                 rec.lastMissTime = data.time or clock()
                 rec.cachedTime = 0
             end
