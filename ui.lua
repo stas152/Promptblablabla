@@ -4,7 +4,6 @@ local RunService = game:GetService("RunService")
 local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
-
 local player = Players.LocalPlayer
 local playerGui = if player then player:WaitForChild("PlayerGui") else game:GetService("CoreGui")
 
@@ -859,6 +858,8 @@ end
 
 local gui: Frame? = nil
 local isGuiOpen = true
+local settingsBtn: ImageButton? = nil
+local bindSettingsBtn: (() -> ())? = nil
 local libraryConfig: { [string]: any } = {}
 local closeUiSettings: (() -> ())? = nil
 local activePopupClose: (() -> ())? = nil
@@ -1625,7 +1626,7 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 	local Tab = {}
 	local leftCol: Frame? = nil
 	local rightCol: Frame? = nil
-	local subtabState: { Buttons: { [string]: any }, Panels: { [string]: CanvasGroup }, ActiveId: string?, Token: number }? = nil
+	local subtabState: any = nil
 	local topbar: Frame? = nil
 
 	local function ensureColumns()
@@ -1729,8 +1730,8 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 				end
 			end
 
-			(subtabState :: any).SetActive = setActiveSubtab;
-			(subtabState :: any).Body = body
+			subtabState.SetActive = setActiveSubtab
+			subtabState.Body = body
 		end
 
 		local subId = "sub" .. tostring(#subtabState.Buttons + 1)
@@ -1780,7 +1781,7 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 		panel.BorderSizePixel = 0
 		panel.Visible = false
 		panel.GroupTransparency = 1
-		panel.Parent = (subtabState :: any).Body
+		panel.Parent = subtabState.Body
 
 		local panelScale = Instance.new("UIScale")
 		panelScale.Scale = 1
@@ -1790,11 +1791,11 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 		subtabState.Panels[subId] = panel
 
 		btn.MouseButton1Click:Connect(function()
-			;(subtabState :: any).SetActive(subId, false)
+			subtabState.SetActive(subId, false)
 		end)
 
 		if not subtabState.ActiveId then
-			;(subtabState :: any).SetActive(subId, true)
+			subtabState.SetActive(subId, true)
 		end
 
 		local Subtab = {}
@@ -1995,7 +1996,7 @@ userUid.TextXAlignment = Enum.TextXAlignment.Left
 userUid.TextYAlignment = Enum.TextYAlignment.Center
 userUid.Parent = userInfo
 
-local settingsBtn = Instance.new("ImageButton")
+settingsBtn = Instance.new("ImageButton")
 settingsBtn.Name = "SettingsBtn"
 settingsBtn.AnchorPoint = Vector2.new(1, 0.5)
 settingsBtn.Position = UDim2.fromScale(1, 0.5)
@@ -2006,6 +2007,9 @@ settingsBtn.Image = SETTINGS_ICON
 settingsBtn.ImageColor3 = Color3.fromHex("#777777")
 settingsBtn.ScaleType = Enum.ScaleType.Fit
 settingsBtn.Parent = userProfile
+if bindSettingsBtn then
+	bindSettingsBtn()
+end
 
 local sidebarDivider = Instance.new("Frame")
 sidebarDivider.Name = "SidebarDivider"
@@ -3006,9 +3010,11 @@ function createCard(parent: Instance, title: string)
 
 	local titleGradient = Instance.new("UIGradient")
 	titleGradient.Rotation = 90
-	titleGradient.Color = GRADIENTS.Active
+	titleGradient.Color = ColorSequence.new(
+		Color3.fromHex("#ffffff"),
+		Color3.fromHex("#8a8a8a")
+	)
 	titleGradient.Parent = titleLabel
-	table.insert(accentGradients, titleGradient)
 
 	local headerDivider = Instance.new("Frame")
 	headerDivider.Name = "Divider"
@@ -5847,9 +5853,11 @@ uiModalTitle.Parent = uiModalHeader
 
 local uiModalTitleGrad = Instance.new("UIGradient")
 uiModalTitleGrad.Rotation = 90
-uiModalTitleGrad.Color = GRADIENTS.Active
+uiModalTitleGrad.Color = ColorSequence.new(
+	Color3.fromHex("#ffffff"),
+	Color3.fromHex("#8a8a8a")
+)
 uiModalTitleGrad.Parent = uiModalTitle
-table.insert(accentGradients, uiModalTitleGrad)
 
 local uiCloseBtn = Instance.new("TextButton")
 uiCloseBtn.Name = "CloseBtn"
@@ -6062,6 +6070,7 @@ local isSettingsHovered = false
 local uiSettingsAnimToken = 0
 
 local function updateSettingsBtnVisual()
+	if not settingsBtn then return end
 	local targetColor = if isUiSettingsOpen
 		then COLORS.SettingsBtnActive
 		elseif isSettingsHovered then COLORS.SettingsBtnHover
@@ -6085,7 +6094,9 @@ setUiSettingsOpen = function(state: boolean)
 	local gearInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 	updateSettingsBtnVisual()
-	TweenService:Create(settingsBtn, gearInfo, { Rotation = if state then 90 else 0 }):Play()
+	if settingsBtn then
+		TweenService:Create(settingsBtn, gearInfo, { Rotation = if state then 90 else 0 }):Play()
+	end
 
 	if state then
 		if activePopupClose then
@@ -6126,19 +6137,23 @@ closeUiSettings = function()
 	setUiSettingsOpen(false)
 end
 
-settingsBtn.MouseEnter:Connect(function()
-	isSettingsHovered = true
-	updateSettingsBtnVisual()
-end)
+bindSettingsBtn = function()
+	if not settingsBtn then return end
 
-settingsBtn.MouseLeave:Connect(function()
-	isSettingsHovered = false
-	updateSettingsBtnVisual()
-end)
+	settingsBtn.MouseEnter:Connect(function()
+		isSettingsHovered = true
+		updateSettingsBtnVisual()
+	end)
 
-settingsBtn.MouseButton1Click:Connect(function()
-	setUiSettingsOpen(not isUiSettingsOpen)
-end)
+	settingsBtn.MouseLeave:Connect(function()
+		isSettingsHovered = false
+		updateSettingsBtnVisual()
+	end)
+
+	settingsBtn.MouseButton1Click:Connect(function()
+		setUiSettingsOpen(not isUiSettingsOpen)
+	end)
+end
 
 uiCloseBtn.MouseEnter:Connect(function()
 	local info = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -6173,7 +6188,7 @@ trackConn(UserInputService.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.Touch then
 		local pos = Vector2.new(input.Position.X, input.Position.Y)
 		local insideModal = isPointInGui(uiSettingsModal, pos)
-		local insideBtn = isPointInGui(settingsBtn, pos)
+		local insideBtn = settingsBtn ~= nil and isPointInGui(settingsBtn, pos)
 		local insidePicker = accentColorPicker.IsOpen() and isPointInGui(accentColorPicker.Popover, pos)
 		if not insideModal and not insideBtn and not insidePicker then
 			setUiSettingsOpen(false)
