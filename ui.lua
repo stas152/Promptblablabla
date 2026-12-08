@@ -1729,7 +1729,7 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 				end
 			end
 
-			(subtabState :: any).SetActive = setActiveSubtab
+			(subtabState :: any).SetActive = setActiveSubtab;
 			(subtabState :: any).Body = body
 		end
 
