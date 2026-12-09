@@ -1281,6 +1281,12 @@ local function attachColumnMethods(target: { [string]: any }, leftGetter: () -> 
 	end
 end
 
+local function applyInnerStroke(stroke: UIStroke)
+	pcall(function()
+		stroke.BorderStrokePosition = Enum.BorderStrokePosition.Inner
+	end)
+end
+
 function Library:CreateWindow(config: { [string]: any }?)
 	config = config or {}
 	libraryConfig = config
@@ -1304,6 +1310,13 @@ function Library:CreateWindow(config: { [string]: any }?)
 	guiStroke.Thickness = 1
 	guiStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	guiStroke.Parent = gui
+	applyInnerStroke(guiStroke)
+
+	screenGui.DescendantAdded:Connect(function(inst)
+		if inst:IsA("UIStroke") and inst.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+			applyInnerStroke(inst)
+		end
+	end)
 
 	local guiScale = Instance.new("UIScale")
 	guiScale.Scale = 1
@@ -1344,7 +1357,7 @@ local titleLayout = Instance.new("UIListLayout")
 titleLayout.FillDirection = Enum.FillDirection.Vertical
 titleLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 titleLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
-titleLayout.Padding = UDim.new(0, 2)
+titleLayout.Padding = UDim.new(0, 3)
 titleLayout.SortOrder = Enum.SortOrder.LayoutOrder
 titleLayout.Parent = titlebar
 
@@ -1355,7 +1368,7 @@ titleMain.Size = UDim2.new(1, 0, 0, 17)
 titleMain.BackgroundTransparency = 1
 titleMain.Text = config.Title or "Astra"
 titleMain.TextColor3 = COLORS.Title
-titleMain.TextSize = 20
+titleMain.TextSize = 17
 titleMain.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.SemiBold)
 titleMain.TextXAlignment = Enum.TextXAlignment.Left
 titleMain.TextYAlignment = Enum.TextYAlignment.Center
@@ -1368,7 +1381,7 @@ titleSub.Size = UDim2.new(1, 0, 0, 11)
 titleSub.BackgroundTransparency = 1
 titleSub.Text = config.SubTitle or "Universal"
 titleSub.TextColor3 = COLORS.Subtitle
-titleSub.TextSize = 13
+titleSub.TextSize = 11
 titleSub.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Regular)
 titleSub.TextXAlignment = Enum.TextXAlignment.Left
 titleSub.TextYAlignment = Enum.TextYAlignment.Center
@@ -1442,7 +1455,7 @@ sidebarHeaderDivider.Parent = sidebar
 local tabsContainer = Instance.new("Frame")
 tabsContainer.Name = "Tabs"
 tabsContainer.Position = UDim2.fromOffset(0, 54)
-tabsContainer.Size = UDim2.new(1, 0, 1, -94)
+tabsContainer.Size = UDim2.new(1, 0, 1, -95)
 tabsContainer.BackgroundTransparency = 1
 tabsContainer.BorderSizePixel = 0
 tabsContainer.Parent = sidebar
@@ -1635,7 +1648,7 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 	label.BackgroundTransparency = 1
 	label.Text = name
 	label.TextColor3 = Color3.new(1, 1, 1)
-	label.TextSize = 16
+	label.TextSize = 13
 	label.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextYAlignment = Enum.TextYAlignment.Center
@@ -1653,7 +1666,7 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 	labelActive.Text = name
 	labelActive.TextColor3 = Color3.new(1, 1, 1)
 	labelActive.TextTransparency = 1
-	labelActive.TextSize = 16
+	labelActive.TextSize = 13
 	labelActive.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 	labelActive.TextXAlignment = Enum.TextXAlignment.Left
 	labelActive.TextYAlignment = Enum.TextYAlignment.Center
@@ -1865,7 +1878,7 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 		subLabel.BackgroundTransparency = 1
 		subLabel.Text = subName
 		subLabel.TextColor3 = COLORS.SubtabText
-		subLabel.TextSize = 15
+		subLabel.TextSize = 12
 		subLabel.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 		subLabel.TextXAlignment = Enum.TextXAlignment.Center
 		subLabel.TextYAlignment = Enum.TextYAlignment.Center
@@ -1960,7 +1973,7 @@ local userProfile = Instance.new("Frame")
 userProfile.Name = "UserProfile"
 userProfile.AnchorPoint = Vector2.new(0, 1)
 userProfile.Position = UDim2.fromScale(0, 1)
-userProfile.Size = UDim2.new(1, 0, 0, 40)
+userProfile.Size = UDim2.new(1, 0, 0, 41)
 userProfile.BackgroundTransparency = 1
 userProfile.BorderSizePixel = 0
 userProfile.Parent = sidebar
@@ -2052,7 +2065,7 @@ local userInfo = Instance.new("Frame")
 userInfo.Name = "Info"
 userInfo.AnchorPoint = Vector2.new(0, 0.5)
 userInfo.Position = UDim2.new(0, 31, 0.5, 0)
-userInfo.Size = UDim2.new(1, -51, 0, 24)
+userInfo.Size = UDim2.new(1, -51, 0, 25)
 userInfo.BackgroundTransparency = 1
 userInfo.BorderSizePixel = 0
 userInfo.Parent = userProfile
@@ -2060,7 +2073,7 @@ userInfo.Parent = userProfile
 local infoLayout = Instance.new("UIListLayout")
 infoLayout.FillDirection = Enum.FillDirection.Vertical
 infoLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-infoLayout.Padding = UDim.new(0, 0)
+infoLayout.Padding = UDim.new(0, 1)
 infoLayout.SortOrder = Enum.SortOrder.LayoutOrder
 infoLayout.Parent = userInfo
 
@@ -2072,7 +2085,7 @@ userName.BackgroundTransparency = 1
 local displayName = if player then (if player.DisplayName ~= "" then player.DisplayName else player.Name) else "Guest"
 userName.Text = config.UserName or displayName
 userName.TextColor3 = Color3.fromHex("#ffffff")
-userName.TextSize = 14
+userName.TextSize = 11
 userName.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 userName.TextXAlignment = Enum.TextXAlignment.Left
 userName.TextYAlignment = Enum.TextYAlignment.Center
@@ -2087,7 +2100,7 @@ userUid.BackgroundTransparency = 1
 local uidValue = if config.Uid ~= nil then config.Uid else (if player then player.UserId else 0)
 userUid.Text = "uid: " .. tostring(uidValue)
 userUid.TextColor3 = Color3.fromHex("#888888")
-userUid.TextSize = 12
+userUid.TextSize = 9
 userUid.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 userUid.TextXAlignment = Enum.TextXAlignment.Left
 userUid.TextYAlignment = Enum.TextYAlignment.Center
@@ -2392,7 +2405,7 @@ function createKeybindWidget(
 	wrapper.Name = "Keybind"
 	wrapper.AnchorPoint = Vector2.new(1, 0.5)
 	wrapper.Position = UDim2.fromScale(1, 0.5)
-	wrapper.Size = UDim2.fromOffset(26, 17)
+	wrapper.Size = UDim2.fromOffset(26, 19)
 	wrapper.BackgroundTransparency = 1
 	wrapper.BorderSizePixel = 0
 	wrapper.ZIndex = 2
@@ -2425,7 +2438,7 @@ function createKeybindWidget(
 	btnLabel.BackgroundTransparency = 1
 	btnLabel.Text = formatKeybind(currentKey)
 	btnLabel.TextColor3 = if currentKey == nil then COLORS.KeybindTextEmpty else COLORS.KeybindText
-	btnLabel.TextSize = 13
+	btnLabel.TextSize = 10
 	btnLabel.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 	btnLabel.TextXAlignment = Enum.TextXAlignment.Center
 	btnLabel.TextYAlignment = Enum.TextYAlignment.Center
@@ -2439,12 +2452,12 @@ function createKeybindWidget(
 		if targetWidth ~= currentWidth then
 			currentWidth = targetWidth
 			if instant then
-				wrapper.Size = UDim2.fromOffset(targetWidth, 17)
+				wrapper.Size = UDim2.fromOffset(targetWidth, 19)
 			else
 				TweenService:Create(
 					wrapper,
 					TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-					{ Size = UDim2.fromOffset(targetWidth, 17) }
+					{ Size = UDim2.fromOffset(targetWidth, 19) }
 				):Play()
 			end
 			if onWidthChanged then
@@ -2519,16 +2532,16 @@ function createKeybindWidget(
 		end
 	end
 
-	local optionHeight = 20
+	local optionHeight = 18
 	local optionGap = 1
-	local menuPad = 4
+	local menuPad = 3
 	local menuHeight = menuPad * 2 + #KEYBIND_MODES * optionHeight + (#KEYBIND_MODES - 1) * optionGap
 
 	local menu = Instance.new("Frame")
 	menu.Name = "Menu"
 	menu.AnchorPoint = Vector2.new(1, 0)
 	menu.Position = UDim2.new(1, 0, 1, -4)
-	menu.Size = UDim2.fromOffset(92, menuHeight)
+	menu.Size = UDim2.fromOffset(84, menuHeight)
 	menu.BackgroundColor3 = COLORS.KeybindMenuBg
 	menu.BackgroundTransparency = 1
 	menu.BorderSizePixel = 0
@@ -2650,7 +2663,7 @@ function createKeybindWidget(
 			updateButtonVisual(false)
 
 			TweenService:Create(menu, menuInfo, {
-				Position = UDim2.new(1, 0, 1, 5),
+				Position = UDim2.new(1, 0, 1, 4),
 				BackgroundTransparency = 0,
 			}):Play()
 			TweenService:Create(menuStroke, menuInfo, { Transparency = 0 }):Play()
@@ -2774,7 +2787,7 @@ function createKeybindWidget(
 		optLabel.Text = modeName
 		optLabel.TextColor3 = COLORS.KeybindOption
 		optLabel.TextTransparency = 1
-		optLabel.TextSize = 13
+		optLabel.TextSize = 10
 		optLabel.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 		optLabel.TextXAlignment = Enum.TextXAlignment.Left
 		optLabel.TextYAlignment = Enum.TextYAlignment.Center
@@ -2784,7 +2797,7 @@ function createKeybindWidget(
 		checkHolder.Name = "Check"
 		checkHolder.AnchorPoint = Vector2.new(1, 0.5)
 		checkHolder.Position = UDim2.fromScale(1, 0.5)
-		checkHolder.Size = UDim2.fromOffset(11, 11)
+		checkHolder.Size = UDim2.fromOffset(10, 8)
 		checkHolder.BackgroundTransparency = 1
 		checkHolder.Parent = optBtn
 
@@ -2833,7 +2846,6 @@ function createKeybindWidget(
 		optBtn.MouseEnter:Connect(function()
 			optData.Hovered = true
 			local hoverInfo = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-			TweenService:Create(optBtn, hoverInfo, { BackgroundTransparency = 0.45 }):Play()
 			if currentMode ~= modeName then
 				TweenService:Create(optLabel, hoverInfo, { TextColor3 = COLORS.KeybindOptionHover }):Play()
 			end
@@ -2842,7 +2854,6 @@ function createKeybindWidget(
 		optBtn.MouseLeave:Connect(function()
 			optData.Hovered = false
 			local hoverInfo = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-			TweenService:Create(optBtn, hoverInfo, { BackgroundTransparency = 1 }):Play()
 			if currentMode ~= modeName then
 				TweenService:Create(optLabel, hoverInfo, { TextColor3 = COLORS.KeybindOption }):Play()
 			end
@@ -3124,7 +3135,7 @@ function createCard(parent: Instance, title: string)
 	titleLabel.BackgroundTransparency = 1
 	titleLabel.Text = title
 	titleLabel.TextColor3 = Color3.new(1, 1, 1)
-	titleLabel.TextSize = 15
+	titleLabel.TextSize = 12
 	titleLabel.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.SemiBold)
 	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 	titleLabel.TextYAlignment = Enum.TextYAlignment.Center
@@ -3279,7 +3290,7 @@ function createCheckbox(parent: Instance, text: string, defaultValue: boolean?, 
 	checkWrap.Name = "Check"
 	checkWrap.AnchorPoint = Vector2.new(0.5, 0.5)
 	checkWrap.Position = UDim2.fromScale(0.5, 0.5)
-	checkWrap.Size = UDim2.fromOffset(11, 11)
+	checkWrap.Size = UDim2.fromOffset(9, 7)
 	checkWrap.BackgroundTransparency = 1
 	checkWrap.ZIndex = 2
 	checkWrap.Parent = box
@@ -3335,7 +3346,7 @@ function createCheckbox(parent: Instance, text: string, defaultValue: boolean?, 
 	label.BackgroundTransparency = 1
 	label.Text = text
 	label.TextColor3 = if isChecked then COLORS.CheckboxLabelActive else COLORS.CheckboxLabel
-	label.TextSize = 15
+	label.TextSize = 12
 	label.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextYAlignment = Enum.TextYAlignment.Center
@@ -3507,7 +3518,7 @@ function createKeybind(
 	label.BackgroundTransparency = 1
 	label.Text = text
 	label.TextColor3 = COLORS.KeybindLabel
-	label.TextSize = 15
+	label.TextSize = 12
 	label.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextYAlignment = Enum.TextYAlignment.Center
@@ -3520,6 +3531,25 @@ function createKeybind(
 
 	local widget = createKeybindWidget(row, defaultKey, defaultMode, showModes, callback, updateLabelWidth, ignoreGameProcessed)
 	updateLabelWidth(widget.Instance.Size.X.Offset + 2)
+
+	-- Match the CSS rule that pulls a keybind row closer to a previous keybind row
+	local previousRow
+	for _, child in ipairs(parent:GetChildren()) do
+		if child ~= row and child:IsA("Frame") and child.LayoutOrder == row.LayoutOrder - 1 then
+			previousRow = child
+			break
+		end
+	end
+	if previousRow then
+		for _, child in ipairs(previousRow:GetChildren()) do
+			if child:IsA("Frame") and child.Name == "Keybind" then
+				row.Size = UDim2.new(1, 0, 0, 16)
+				label.Position = UDim2.new(0, 0, 0.5, -1.5)
+				widget.Instance.Position = UDim2.new(1, 0, 0.5, -1.5)
+				break
+			end
+		end
+	end
 
 	return {
 		Instance = row,
@@ -3560,7 +3590,7 @@ function createColorpicker(
 	label.BackgroundTransparency = 1
 	label.Text = text
 	label.TextColor3 = COLORS.ColorLabel
-	label.TextSize = 15
+	label.TextSize = 12
 	label.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextYAlignment = Enum.TextYAlignment.Center
@@ -3571,7 +3601,7 @@ function createColorpicker(
 	swatchBtn.Name = "Swatch"
 	swatchBtn.AnchorPoint = Vector2.new(1, 0.5)
 	swatchBtn.Position = UDim2.fromScale(1, 0.5)
-	swatchBtn.Size = UDim2.fromOffset(16, 16)
+	swatchBtn.Size = UDim2.fromOffset(18, 18)
 	swatchBtn.BackgroundColor3 = currentColor
 	swatchBtn.BorderSizePixel = 0
 	swatchBtn.AutoButtonColor = false
@@ -4147,7 +4177,7 @@ function createSlider(
 	local item = Instance.new("Frame")
 	item.Name = "Slider_" .. text
 	item.LayoutOrder = #parent:GetChildren() + 1
-	item.Size = UDim2.new(1, 0, 0, 29)
+	item.Size = UDim2.new(1, 0, 0, 24)
 	item.BackgroundTransparency = 1
 	item.BorderSizePixel = 0
 	item.Parent = parent
@@ -4155,7 +4185,7 @@ function createSlider(
 	local header = Instance.new("Frame")
 	header.Name = "Header"
 	header.Position = UDim2.fromOffset(0, 0)
-	header.Size = UDim2.new(1, 0, 0, 14)
+	header.Size = UDim2.new(1, 0, 0, 12)
 	header.BackgroundTransparency = 1
 	header.BorderSizePixel = 0
 	header.Parent = item
@@ -4166,7 +4196,7 @@ function createSlider(
 	label.BackgroundTransparency = 1
 	label.Text = text
 	label.TextColor3 = COLORS.SliderLabel
-	label.TextSize = 15
+	label.TextSize = 12
 	label.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextYAlignment = Enum.TextYAlignment.Center
@@ -4181,7 +4211,7 @@ function createSlider(
 	valueLabel.BackgroundTransparency = 1
 	valueLabel.Text = formatValue(currentValue)
 	valueLabel.TextColor3 = COLORS.SliderValue
-	valueLabel.TextSize = 14
+	valueLabel.TextSize = 11
 	valueLabel.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.SemiBold)
 	valueLabel.TextXAlignment = Enum.TextXAlignment.Right
 	valueLabel.TextYAlignment = Enum.TextYAlignment.Center
@@ -4189,7 +4219,7 @@ function createSlider(
 
 	local trackHitbox = Instance.new("TextButton")
 	trackHitbox.Name = "TrackHitbox"
-	trackHitbox.Position = UDim2.fromOffset(0, 16)
+	trackHitbox.Position = UDim2.fromOffset(0, 13)
 	trackHitbox.Size = UDim2.new(1, 0, 0, 14)
 	trackHitbox.BackgroundTransparency = 1
 	trackHitbox.BorderSizePixel = 0
@@ -4432,12 +4462,12 @@ local function createDropdownBase(
 		return ""
 	end
 
-	local btnHeight = 22
+	local btnHeight = 24
 
 	local item = Instance.new("Frame")
 	item.Name = (if isMulti then "MultiDropdown_" else "Dropdown_") .. text
 	item.LayoutOrder = #parent:GetChildren() + 1
-	item.Size = UDim2.new(1, 0, 0, 14 + 4 + btnHeight)
+	item.Size = UDim2.new(1, 0, 0, 12 + 4 + btnHeight)
 	item.BackgroundTransparency = 1
 	item.BorderSizePixel = 0
 	item.ZIndex = 1
@@ -4446,11 +4476,11 @@ local function createDropdownBase(
 	local label = Instance.new("TextLabel")
 	label.Name = "Label"
 	label.Position = UDim2.fromOffset(0, 0)
-	label.Size = UDim2.new(1, 0, 0, 14)
+	label.Size = UDim2.new(1, 0, 0, 12)
 	label.BackgroundTransparency = 1
 	label.Text = text
 	label.TextColor3 = COLORS.DropdownLabel
-	label.TextSize = 15
+	label.TextSize = 12
 	label.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextYAlignment = Enum.TextYAlignment.Center
@@ -4458,7 +4488,7 @@ local function createDropdownBase(
 
 	local wrapper = Instance.new("Frame")
 	wrapper.Name = "Wrapper"
-	wrapper.Position = UDim2.fromOffset(0, 18)
+	wrapper.Position = UDim2.fromOffset(0, 16)
 	wrapper.Size = UDim2.new(1, 0, 0, btnHeight)
 	wrapper.BackgroundTransparency = 1
 	wrapper.BorderSizePixel = 0
@@ -4494,7 +4524,7 @@ local function createDropdownBase(
 	selectedLabel.BackgroundTransparency = 1
 	selectedLabel.Text = ""
 	selectedLabel.TextColor3 = COLORS.DropdownText
-	selectedLabel.TextSize = 13
+	selectedLabel.TextSize = 11
 	selectedLabel.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 	selectedLabel.TextXAlignment = Enum.TextXAlignment.Left
 	selectedLabel.TextYAlignment = Enum.TextYAlignment.Center
@@ -4505,7 +4535,7 @@ local function createDropdownBase(
 	arrowImg.Name = "Arrow"
 	arrowImg.AnchorPoint = Vector2.new(1, 0.5)
 	arrowImg.Position = UDim2.fromScale(1, 0.5)
-	arrowImg.Size = UDim2.fromOffset(9, 9)
+	arrowImg.Size = UDim2.fromOffset(9, 6)
 	arrowImg.BackgroundTransparency = 1
 	arrowImg.Image = CHEVRON_DOWN_ICON
 	arrowImg.ImageColor3 = COLORS.DropdownArrow
@@ -4756,8 +4786,8 @@ local function createDropdownBase(
 		optCorner.Parent = optBtn
 
 		local optPadding = Instance.new("UIPadding")
-		optPadding.PaddingLeft = UDim.new(0, 8)
-		optPadding.PaddingRight = UDim.new(0, 8)
+		optPadding.PaddingLeft = UDim.new(0, 7)
+		optPadding.PaddingRight = UDim.new(0, 7)
 		optPadding.Parent = optBtn
 
 		local optLabel = Instance.new("TextLabel")
@@ -4767,7 +4797,7 @@ local function createDropdownBase(
 		optLabel.Text = optText
 		optLabel.TextColor3 = COLORS.DropdownOption
 		optLabel.TextTransparency = 1
-		optLabel.TextSize = 13
+		optLabel.TextSize = 11
 		optLabel.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 		optLabel.TextXAlignment = Enum.TextXAlignment.Left
 		optLabel.TextYAlignment = Enum.TextYAlignment.Center
@@ -4778,7 +4808,7 @@ local function createDropdownBase(
 		checkHolder.Name = "Check"
 		checkHolder.AnchorPoint = Vector2.new(1, 0.5)
 		checkHolder.Position = UDim2.fromScale(1, 0.5)
-		checkHolder.Size = UDim2.fromOffset(10, 10)
+		checkHolder.Size = UDim2.fromOffset(10, 8)
 		checkHolder.BackgroundTransparency = 1
 		checkHolder.Parent = optBtn
 
@@ -4827,7 +4857,6 @@ local function createDropdownBase(
 		optBtn.MouseEnter:Connect(function()
 			rowData.Hovered = true
 			local hoverInfo = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-			TweenService:Create(optBtn, hoverInfo, { BackgroundTransparency = 0.45 }):Play()
 			if not selectedMap[optText] then
 				TweenService:Create(optLabel, hoverInfo, { TextColor3 = COLORS.DropdownOptionHover }):Play()
 			end
@@ -4836,7 +4865,6 @@ local function createDropdownBase(
 		optBtn.MouseLeave:Connect(function()
 			rowData.Hovered = false
 			local hoverInfo = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-			TweenService:Create(optBtn, hoverInfo, { BackgroundTransparency = 1 }):Play()
 			if not selectedMap[optText] then
 				TweenService:Create(optLabel, hoverInfo, { TextColor3 = COLORS.DropdownOption }):Play()
 			end
@@ -5021,11 +5049,11 @@ function createTextbox(
 	local label = Instance.new("TextLabel")
 	label.Name = "Label"
 	label.Position = UDim2.fromOffset(0, 0)
-	label.Size = UDim2.new(1, 0, 0, 14)
+	label.Size = UDim2.new(1, 0, 0, 12)
 	label.BackgroundTransparency = 1
 	label.Text = text
 	label.TextColor3 = COLORS.TextboxLabel
-	label.TextSize = 15
+	label.TextSize = 12
 	label.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextYAlignment = Enum.TextYAlignment.Center
@@ -5033,8 +5061,8 @@ function createTextbox(
 
 	local inputBox = Instance.new("Frame")
 	inputBox.Name = "InputBox"
-	inputBox.Position = UDim2.fromOffset(0, 18)
-	inputBox.Size = UDim2.new(1, 0, 0, 22)
+	inputBox.Position = UDim2.fromOffset(0, 16)
+	inputBox.Size = UDim2.new(1, 0, 0, 24)
 	inputBox.BackgroundColor3 = COLORS.TextboxBg
 	inputBox.BorderSizePixel = 0
 	inputBox.ClipsDescendants = true
@@ -5065,7 +5093,7 @@ function createTextbox(
 	textBox.PlaceholderText = placeholder or "Enter..."
 	textBox.PlaceholderColor3 = COLORS.TextboxPlaceholder
 	textBox.TextColor3 = COLORS.TextboxText
-	textBox.TextSize = 14
+	textBox.TextSize = 11
 	textBox.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 	textBox.TextXAlignment = Enum.TextXAlignment.Left
 	textBox.TextYAlignment = Enum.TextYAlignment.Center
@@ -6009,7 +6037,7 @@ uiModalTitle.Size = UDim2.new(1, -36, 1, 0)
 uiModalTitle.BackgroundTransparency = 1
 uiModalTitle.Text = "UI Settings"
 uiModalTitle.TextColor3 = Color3.new(1, 1, 1)
-uiModalTitle.TextSize = 15
+uiModalTitle.TextSize = 12
 uiModalTitle.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.SemiBold)
 uiModalTitle.TextXAlignment = Enum.TextXAlignment.Left
 uiModalTitle.TextYAlignment = Enum.TextYAlignment.Center
@@ -6160,7 +6188,7 @@ cfgkeyInput.Text = ""
 cfgkeyInput.PlaceholderText = "Enter..."
 cfgkeyInput.PlaceholderColor3 = COLORS.TextboxPlaceholder
 cfgkeyInput.TextColor3 = COLORS.TextboxText
-cfgkeyInput.TextSize = 13
+cfgkeyInput.TextSize = 10
 cfgkeyInput.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 cfgkeyInput.TextXAlignment = Enum.TextXAlignment.Left
 cfgkeyInput.TextYAlignment = Enum.TextYAlignment.Center
@@ -6427,7 +6455,7 @@ notifyImpl = function(text: string, toastType: string?, duration: number?)
 	local toastLayout = Instance.new("UIListLayout")
 	toastLayout.FillDirection = Enum.FillDirection.Horizontal
 	toastLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	toastLayout.Padding = UDim.new(0, 6)
+	toastLayout.Padding = UDim.new(0, 4)
 	toastLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	toastLayout.Parent = toast
 
@@ -6448,7 +6476,7 @@ notifyImpl = function(text: string, toastType: string?, duration: number?)
 	textLabel.Text = text
 	textLabel.TextColor3 = COLORS.ToastText
 	textLabel.TextTransparency = 1
-	textLabel.TextSize = 15
+	textLabel.TextSize = 12
 	textLabel.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Regular)
 	textLabel.TextXAlignment = Enum.TextXAlignment.Left
 	textLabel.TextYAlignment = Enum.TextYAlignment.Center
