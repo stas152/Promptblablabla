@@ -18,7 +18,7 @@ local function httpGet(url: string): string?
 		Method = "GET",
 	})
 
-	if ok and type(res) == "table" and type(res.Body) == "string" and #res.Body > 0 then
+	if ok and type(res) == "table" and res.Success ~= false and (res.StatusCode == nil or (res.StatusCode >= 200 and res.StatusCode < 300)) and type(res.Body) == "string" and #res.Body > 0 then
 		return res.Body
 	end
 	return nil
@@ -46,18 +46,36 @@ local ASSET_FOLDER = "AsterUI"
 
 local function ensureAssetFolder(): string
 	if isfolder and makefolder and not isfolder(ASSET_FOLDER) then
-		makefolder(ASSET_FOLDER)
+		pcall(makefolder, ASSET_FOLDER)
 	end
 	return ASSET_FOLDER
 end
 
+-- Safely resolve custom asset with write flush check and pcall
+local function safeGetCustomAsset(path: string): string?
+	if not (getcustomasset and isfile) then
+		return nil
+	end
+	if not isfile(path) then
+		task.wait()
+		if not isfile(path) then
+			return nil
+		end
+	end
+	local ok, assetId = pcall(getcustomasset, path)
+	if ok and type(assetId) == "string" and assetId ~= "" then
+		return assetId
+	end
+	return nil
+end
+
 local function loadManropeFont(): string
+	local fallback = "rbxasset://fonts/families/GothamSSm.json"
 	if not (writefile and getcustomasset and isfile and isfolder and makefolder) then
-		return "rbxasset://fonts/families/GothamSSm.json"
+		return fallback
 	end
 
 	local folder = ensureAssetFolder()
-
 	local baseUrl = "https://raw.githubusercontent.com/stas152/Promptblablabla/main/static/"
 	local weights = {
 		{ File = "Manrope-ExtraLight.ttf", Name = "ExtraLight", Weight = 200 },
@@ -75,26 +93,36 @@ local function loadManropeFont(): string
 		if not isfile(filePath) then
 			local fontData = httpGet(baseUrl .. item.File)
 			if not fontData then
-				return "rbxasset://fonts/families/GothamSSm.json"
+				return fallback
 			end
-			writefile(filePath, fontData)
+			if not pcall(writefile, filePath, fontData) then
+				return fallback
+			end
+		end
+
+		local assetId = safeGetCustomAsset(filePath)
+		if not assetId then
+			return fallback
 		end
 
 		table.insert(faces, {
 			name = item.Name,
 			weight = item.Weight,
 			style = "normal",
-			assetId = getcustomasset(filePath),
+			assetId = assetId,
 		})
 	end
 
 	local jsonPath = folder .. "/Manrope.json"
-	writefile(jsonPath, HttpService:JSONEncode({
+	local okWrite = pcall(writefile, jsonPath, HttpService:JSONEncode({
 		name = "Manrope",
 		faces = faces,
 	}))
+	if not okWrite then
+		return fallback
+	end
 
-	return getcustomasset(jsonPath)
+	return safeGetCustomAsset(jsonPath) or fallback
 end
 
 local CRC_TABLE = {}
@@ -589,11 +617,10 @@ local function loadCustomIcon(fileName: string, url: string): string
 		end
 
 		local okInv, whiteData = pcall(ensureWhitePng, data)
-		writefile(whitePath, if okInv and type(whiteData) == "string" then whiteData else data)
+		pcall(writefile, whitePath, if okInv and type(whiteData) == "string" then whiteData else data)
 	end
 
-	local ok, assetId = pcall(getcustomasset, whitePath)
-	return if ok and assetId then assetId else "rbxassetid://0"
+	return safeGetCustomAsset(whitePath) or "rbxassetid://0"
 end
 
 local function distToSegment(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number
@@ -637,11 +664,10 @@ local function loadCheckmarkIcon(): string
 			rows[#rows + 1] = table.concat(row)
 		end
 
-		writefile(path, packStoredPng(width, height, 6, table.concat(rows)))
+		pcall(writefile, path, packStoredPng(width, height, 6, table.concat(rows)))
 	end
 
-	local ok, assetId = pcall(getcustomasset, path)
-	return if ok and assetId then assetId else ""
+	return safeGetCustomAsset(path) or ""
 end
 
 local function resolveIconAsset(iconSource: (string | number)?): string
@@ -668,8 +694,8 @@ local function resolveIconAsset(iconSource: (string | number)?): string
 			else nil
 
 		if localPath then
-			local ok, assetId = pcall(getcustomasset, localPath)
-			if ok and assetId then
+			local assetId = safeGetCustomAsset(localPath)
+			if assetId then
 				return assetId
 			end
 		end
@@ -691,6 +717,9 @@ local CHECKMARK_ICON = loadCustomIcon(
 	"check.png",
 	"https://raw.githubusercontent.com/stas152/Promptblablabla/main/check.png"
 )
+if CHECKMARK_ICON == "" or CHECKMARK_ICON == "rbxassetid://0" then
+	CHECKMARK_ICON = loadCheckmarkIcon()
+end
 local X_ICON = loadCustomIcon(
 	"x.png",
 	"https://raw.githubusercontent.com/stas152/Promptblablabla/main/x.png"
@@ -725,14 +754,16 @@ local function loadCloseIcon(): string
 			rows[#rows + 1] = table.concat(row)
 		end
 
-		writefile(path, packStoredPng(width, height, 6, table.concat(rows)))
+		pcall(writefile, path, packStoredPng(width, height, 6, table.concat(rows)))
 	end
 
-	local ok, assetId = pcall(getcustomasset, path)
-	return if ok and assetId then assetId else ""
+	return safeGetCustomAsset(path) or ""
 end
 
 local CLOSE_ICON = loadCloseIcon()
+if X_ICON == "" or X_ICON == "rbxassetid://0" then
+	X_ICON = CLOSE_ICON
+end
 
 local COLORS = {
 	Background = Color3.fromHex("#1a1a1a"),
@@ -858,12 +889,15 @@ end
 
 local gui: Frame? = nil
 local isGuiOpen = true
+local currentDragOffsetX, currentDragOffsetY = 0, 0
+local syncUiSettingsModalPos: (() -> ())? = nil
 local settingsBtn: ImageButton? = nil
 local bindSettingsBtn: (() -> ())? = nil
 local libraryConfig: { [string]: any } = {}
 local closeUiSettings: (() -> ())? = nil
 local activePopupClose: (() -> ())? = nil
 local activeListeningCancel: (() -> ())? = nil
+local suppressEscapePopupClose = false
 local notify: (text: string, toastType: string?, duration: number?) -> (() -> ())? = nil
 local notifyImpl: (string, string?, number?) -> (() -> ())? = nil
 local closeAllPopups, isPointInGui, findAncestorCard
@@ -1025,15 +1059,32 @@ local function wrapGroupbox(cardObj: { Card: Frame, Header: Frame, Body: Frame }
 		function toggle:OnChanged(fn: (boolean) -> ()) table.insert(callbacks, fn); return toggle end
 		function toggle:AddKeyPicker(keyIdx: string, keyCfg: { [string]: any })
 			keyCfg = keyCfg or {}
-			local kb = ctrl:AddKeybind(keyCfg.Default, keyCfg.Mode, keyCfg.Callback)
-			local obj = {
+			checkIdx(keyIdx, "KeyPicker")
+			local obj
+			-- Wrap callback to keep Value synced on rebind
+			local kb = ctrl:AddKeybind(keyCfg.Default, keyCfg.Mode, function(active, key, mode, reason)
+				if obj then
+					obj.Value = key
+				end
+				if keyCfg.Callback then
+					keyCfg.Callback(active, key, mode, reason)
+				end
+			end)
+			obj = {
 				Type = "KeyPicker",
 				Value = kb.GetKey(),
-				SetValue = function(_, k) kb.SetKey(k) end,
+				SetValue = function(_, k)
+					kb.SetKey(k)
+					obj.Value = kb.GetKey()
+				end,
 				GetKey = kb.GetKey,
 				GetMode = kb.GetMode,
-				SetKey = kb.SetKey,
-				SetMode = kb.SetMode,
+				SetKey = function(_, k)
+					kb.SetKey(k)
+				end,
+				SetMode = function(_, m)
+					kb.SetMode(m)
+				end,
 				GetState = kb.IsActive,
 			}
 			Library.Options[keyIdx] = obj
@@ -1115,7 +1166,14 @@ local function wrapGroupbox(cardObj: { Card: Frame, Header: Frame, Body: Frame }
 			for _, fn in ipairs(callbacks) do fn(val) end
 		end)
 
-		function inputObj:SetValue(val: string) ctrl.SetValue(val) end
+		function inputObj:SetValue(val: string)
+			ctrl.SetValue(val)
+			if cfg.Finished then
+				inputObj.Value = val
+				if cfg.Callback then cfg.Callback(val, true) end
+				for _, fn in ipairs(callbacks) do fn(val) end
+			end
+		end
 		function inputObj:OnChanged(fn: (string) -> ()) table.insert(callbacks, fn); return inputObj end
 		Library.Options[idx] = inputObj
 		return inputObj
@@ -1143,15 +1201,31 @@ local function wrapGroupbox(cardObj: { Card: Frame, Header: Frame, Body: Frame }
 	function Groupbox:AddKeyPicker(idx: string, cfg: { [string]: any })
 		cfg = cfg or {}
 		checkIdx(idx, "KeyPicker")
-		local kb = createKeybind(cardObj.Body, cfg.Text or idx, cfg.Default, cfg.Mode, cfg.Callback, cfg.ShowModes)
-		local obj = {
+		local obj
+		-- Wrap callback to keep Value synced on rebind
+		local kb = createKeybind(cardObj.Body, cfg.Text or idx, cfg.Default, cfg.Mode, function(active, key, mode, reason)
+			if obj then
+				obj.Value = key
+			end
+			if cfg.Callback then
+				cfg.Callback(active, key, mode, reason)
+			end
+		end, cfg.ShowModes)
+		obj = {
 			Type = "KeyPicker",
 			Value = kb.GetKey(),
-			SetValue = function(_, k) kb.SetKey(k) end,
+			SetValue = function(_, k)
+				kb.SetKey(k)
+				obj.Value = kb.GetKey()
+			end,
 			GetKey = kb.GetKey,
 			GetMode = kb.GetMode,
-			SetKey = kb.SetKey,
-			SetMode = kb.SetMode,
+			SetKey = function(_, k)
+				kb.SetKey(k)
+			end,
+			SetMode = function(_, m)
+				kb.SetMode(m)
+			end,
 			GetState = kb.IsActive,
 		}
 		Library.Options[idx] = obj
@@ -1304,20 +1378,27 @@ local startOffsetX, startOffsetY = 0, 0
 local function applyGuiDrag(x: number, y: number)
 	dragOffsetX = x
 	dragOffsetY = y
-	gui.Position = UDim2.new(0.5, x, 0.5, y)
+	currentDragOffsetX = x
+	currentDragOffsetY = y
+	if gui then
+		gui.Position = UDim2.new(0.5, x, 0.5, y)
+	end
+	if syncUiSettingsModalPos then
+		syncUiSettingsModalPos()
+	end
 end
 
-titlebar.InputBegan:Connect(function(input)
+trackConn(titlebar.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 		isDraggingGui = true
 		dragStartPos = Vector2.new(input.Position.X, input.Position.Y)
 		startOffsetX = dragOffsetX
 		startOffsetY = dragOffsetY
 	end
-end)
+end))
 
-UserInputService.InputChanged:Connect(function(input)
-	if not isDraggingGui then
+trackConn(UserInputService.InputChanged:Connect(function(input)
+	if not isDraggingGui or not gui then
 		return
 	end
 	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
@@ -1334,13 +1415,17 @@ UserInputService.InputChanged:Connect(function(input)
 			math.clamp(startOffsetY + (input.Position.Y - dragStartPos.Y), math.min(minY, maxY), math.max(minY, maxY))
 		)
 	end
-end)
+end))
 
-UserInputService.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		isDraggingGui = false
-	end
-end)
+	trackConn(UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			isDraggingGui = false
+		end
+	end))
+
+trackConn(UserInputService.WindowFocusReleased:Connect(function()
+	isDraggingGui = false
+end))
 
 local sidebarHeaderDivider = Instance.new("Frame")
 sidebarHeaderDivider.Name = "Divider"
@@ -1691,7 +1776,7 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 			body.BorderSizePixel = 0
 			body.Parent = tabGroup
 
-			subtabState = { Buttons = {}, Panels = {}, ActiveId = nil, Token = 0 }
+			subtabState = { Buttons = {}, Panels = {}, ActiveId = nil, Token = 0, Count = 0 }
 
 			local function setActiveSubtab(id: string, instant: boolean?)
 				if not instant and subtabState and subtabState.ActiveId == id then
@@ -1734,17 +1819,24 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 			subtabState.Body = body
 		end
 
-		local subId = "sub" .. tostring(#subtabState.Buttons + 1)
+		subtabState.Count += 1
+		local subId = "sub" .. tostring(subtabState.Count)
 		local btn = Instance.new("TextButton")
 		btn.Name = "Subtab_" .. subId
-		btn.LayoutOrder = #subtabState.Buttons + 1
-		btn.Size = UDim2.fromOffset(#subName * 8 + 20, 28)
+		btn.LayoutOrder = subtabState.Count
+		btn.Size = UDim2.fromOffset(0, 28)
+		btn.AutomaticSize = Enum.AutomaticSize.X
 		btn.BackgroundColor3 = Color3.new(1, 1, 1)
 		btn.BackgroundTransparency = 1
 		btn.BorderSizePixel = 0
 		btn.AutoButtonColor = false
 		btn.Text = ""
 		btn.Parent = topbar :: Instance
+
+		local btnPad = Instance.new("UIPadding")
+		btnPad.PaddingLeft = UDim.new(0, 10)
+		btnPad.PaddingRight = UDim.new(0, 10)
+		btnPad.Parent = btn
 
 		local btnCorner = Instance.new("UICorner")
 		btnCorner.CornerRadius = UDim.new(0, 6)
@@ -1764,7 +1856,8 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 
 		local subLabel = Instance.new("TextLabel")
 		subLabel.Name = "Label"
-		subLabel.Size = UDim2.fromScale(1, 1)
+		subLabel.Size = UDim2.new(0, 0, 1, 0)
+		subLabel.AutomaticSize = Enum.AutomaticSize.X
 		subLabel.BackgroundTransparency = 1
 		subLabel.Text = subName
 		subLabel.TextColor3 = COLORS.SubtabText
@@ -1920,11 +2013,11 @@ local avatarImgCorner = Instance.new("UICorner")
 avatarImgCorner.CornerRadius = UDim.new(1, 0)
 avatarImgCorner.Parent = avatarImg
 
-local avatarUserId = tonumber(config.Uid) or player.UserId
+local avatarUserId = tonumber(config.Uid) or (if player then player.UserId else 1)
 if config.Avatar then
 	avatarImg.Image = resolveIconAsset(config.Avatar)
 	avatarImg.Visible = (avatarImg.Image ~= "" and avatarImg.Image ~= "rbxassetid://0")
-else
+elseif avatarUserId > 0 then
 	task.spawn(function()
 		local ok, thumb, isReady = pcall(function()
 			return Players:GetUserThumbnailAsync(
@@ -1972,7 +2065,7 @@ userName.Name = "UserName"
 userName.LayoutOrder = 1
 userName.Size = UDim2.new(1, 0, 0, 13)
 userName.BackgroundTransparency = 1
-local displayName = if player.DisplayName ~= "" then player.DisplayName else player.Name
+local displayName = if player then (if player.DisplayName ~= "" then player.DisplayName else player.Name) else "Guest"
 userName.Text = config.UserName or displayName
 userName.TextColor3 = Color3.fromHex("#ffffff")
 userName.TextSize = 14
@@ -1987,7 +2080,7 @@ userUid.Name = "UserUid"
 userUid.LayoutOrder = 2
 userUid.Size = UDim2.new(1, 0, 0, 11)
 userUid.BackgroundTransparency = 1
-local uidValue = if config.Uid ~= nil then config.Uid else player.UserId
+local uidValue = if config.Uid ~= nil then config.Uid else (if player then player.UserId else 0)
 userUid.Text = "uid: " .. tostring(uidValue)
 userUid.TextColor3 = Color3.fromHex("#888888")
 userUid.TextSize = 12
@@ -2058,6 +2151,11 @@ content.Parent = container
 				end
 			end)
 		end
+	end
+
+	-- Sync ToggleKey passed to CreateWindow
+	if config.ToggleKey ~= nil and Library._uiKeybind then
+		Library._uiKeybind.SetKey(config.ToggleKey)
 	end
 
 	return Window
@@ -2610,6 +2708,12 @@ function createKeybindWidget(
 			if activePopupClose then
 				activePopupClose()
 			end
+			if currentMode == "Hold" and isActive then
+				isActive = false
+				if callback then
+					callback(false, currentKey, currentMode, "Trigger")
+				end
+			end
 		elseif activeListeningCancel == cancelListeningSelf then
 			activeListeningCancel = nil
 		end
@@ -2793,6 +2897,10 @@ function createKeybindWidget(
 					return
 				end
 				if input.KeyCode == Enum.KeyCode.Escape then
+					suppressEscapePopupClose = true
+					task.defer(function()
+						suppressEscapePopupClose = false
+					end)
 					currentKey = nil
 					if notify then
 						notify("Keybind cleared — Binding was cancelled", "error", 2.6)
@@ -2888,6 +2996,16 @@ function createKeybindWidget(
 		end
 	end)
 
+	-- Release Hold state if the game window loses focus
+	local focusLostConn = UserInputService.WindowFocusReleased:Connect(function()
+		if currentMode == "Hold" and isActive then
+			isActive = false
+			if callback then
+				callback(false, currentKey, currentMode, "Trigger")
+			end
+		end
+	end)
+
 	wrapper.Destroying:Connect(function()
 		if activePopupClose == closeMenuSelf then
 			activePopupClose = nil
@@ -2897,6 +3015,7 @@ function createKeybindWidget(
 		end
 		inputBeganConn:Disconnect()
 		inputEndedConn:Disconnect()
+		focusLostConn:Disconnect()
 	end)
 
 	refreshModeOptions(true)
@@ -2942,7 +3061,7 @@ trackConn(UserInputService.InputBegan:Connect(function(input)
 			focused:ReleaseFocus(false)
 			return
 		end
-		if activeListeningCancel == nil then
+		if activeListeningCancel == nil and not suppressEscapePopupClose then
 			closeAllPopups()
 		end
 	end
@@ -3220,6 +3339,7 @@ function createCheckbox(parent: Instance, text: string, defaultValue: boolean?, 
 	label.Parent = item
 
 	local function setValue(state: boolean, instant: boolean?)
+		local changed = (state ~= isChecked)
 		isChecked = state
 		local fillTrans = if state then 0 else 1
 		local strokeTrans = if state then 1 else 0
@@ -3265,7 +3385,7 @@ function createCheckbox(parent: Instance, text: string, defaultValue: boolean?, 
 			end
 		end
 
-		if callback then
+		if changed and callback then
 			callback(state)
 		end
 	end
@@ -3399,9 +3519,13 @@ function createKeybind(
 
 	return {
 		Instance = row,
-		SetKey = widget.SetKey,
+		SetKey = function(_, k)
+			widget.SetKey(k)
+		end,
 		GetKey = widget.GetKey,
-		SetMode = widget.SetMode,
+		SetMode = function(_, m)
+			widget.SetMode(m)
+		end,
 		GetMode = widget.GetMode,
 		IsActive = widget.IsActive,
 		SetMenuOpen = widget.SetMenuOpen,
@@ -3807,6 +3931,8 @@ function createColorpicker(
 			TweenService:Create(hueHandle, info, { BackgroundTransparency = 0 }):Play()
 			TweenService:Create(hueHandleStroke, info, { Transparency = 0.45 }):Play()
 		else
+			draggingArea = false
+			draggingHue = false
 			TweenService:Create(label, info, { TextColor3 = COLORS.ColorLabel }):Play()
 			local closeTween = TweenService:Create(popover, info, {
 				Position = closedPos,
@@ -3986,9 +4112,12 @@ function createSlider(
 	local stepVal = if step and step > 0 then step else 1
 	local suffix = unit or ""
 
-	local stepStr = tostring(stepVal)
-	local dotPos = string.find(stepStr, "%.")
-	local decimals = if dotPos then #stepStr - dotPos else 0
+	local stepStr = string.lower(tostring(stepVal))
+	local mantissa, expStr = string.match(stepStr, "^([^e]+)e%-(%d+)$")
+	local baseStr = mantissa or stepStr
+	local dotPos = string.find(baseStr, "%.")
+	-- Sum fractional digits in the mantissa with the negative exponent
+	local decimals = (if dotPos then (#baseStr - dotPos) else 0) + (if expStr then (tonumber(expStr) or 0) else 0)
 	local roundFactor = 10 ^ decimals
 
 	local function snapValue(val: number): number
@@ -4041,7 +4170,8 @@ function createSlider(
 	valueLabel.Name = "Value"
 	valueLabel.AnchorPoint = Vector2.new(1, 0)
 	valueLabel.Position = UDim2.fromScale(1, 0)
-	valueLabel.Size = UDim2.new(0, 50, 1, 0)
+	valueLabel.Size = UDim2.new(0, 0, 1, 0)
+	valueLabel.AutomaticSize = Enum.AutomaticSize.X
 	valueLabel.BackgroundTransparency = 1
 	valueLabel.Text = formatValue(currentValue)
 	valueLabel.TextColor3 = COLORS.SliderValue
@@ -4220,9 +4350,23 @@ function createSlider(
 		end
 	end)
 
+	-- Release drag state if the game window loses focus
+	local focusLostConn = UserInputService.WindowFocusReleased:Connect(function()
+		if isDragging then
+			isDragging = false
+			TweenService:Create(trackStroke, thumbScaleTweenInfo, {
+				Color = if isHovered then COLORS.KeybindBorderHover else COLORS.SliderTrackBorder,
+			}):Play()
+			TweenService:Create(thumbScale, thumbScaleTweenInfo, {
+				Scale = if isHovered then 1.08 else 1,
+			}):Play()
+		end
+	end)
+
 	item.Destroying:Connect(function()
 		inputChangedConn:Disconnect()
 		inputEndedConn:Disconnect()
+		focusLostConn:Disconnect()
 	end)
 
 	return {
@@ -4257,7 +4401,7 @@ local function createDropdownBase(
 			end
 		end
 	else
-		local initial = if type(defaultVal) == "string" then defaultVal else options[1]
+		local initial = if type(defaultVal) == "string" and table.find(options, defaultVal) then defaultVal else options[1]
 		if initial then
 			selectedMap[initial] = true
 		end
@@ -4282,7 +4426,7 @@ local function createDropdownBase(
 		return ""
 	end
 
-	local btnHeight = 26
+	local btnHeight = 22
 
 	local item = Instance.new("Frame")
 	item.Name = (if isMulti then "MultiDropdown_" else "Dropdown_") .. text
@@ -4344,7 +4488,7 @@ local function createDropdownBase(
 	selectedLabel.BackgroundTransparency = 1
 	selectedLabel.Text = ""
 	selectedLabel.TextColor3 = COLORS.DropdownText
-	selectedLabel.TextSize = 14
+	selectedLabel.TextSize = 13
 	selectedLabel.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 	selectedLabel.TextXAlignment = Enum.TextXAlignment.Left
 	selectedLabel.TextYAlignment = Enum.TextYAlignment.Center
@@ -4355,25 +4499,31 @@ local function createDropdownBase(
 	arrowImg.Name = "Arrow"
 	arrowImg.AnchorPoint = Vector2.new(1, 0.5)
 	arrowImg.Position = UDim2.fromScale(1, 0.5)
-	arrowImg.Size = UDim2.fromOffset(10, 10)
+	arrowImg.Size = UDim2.fromOffset(9, 9)
 	arrowImg.BackgroundTransparency = 1
 	arrowImg.Image = CHEVRON_DOWN_ICON
 	arrowImg.ImageColor3 = COLORS.DropdownArrow
 	arrowImg.ScaleType = Enum.ScaleType.Fit
 	arrowImg.Parent = btn
 
-	local optionHeight = 22
-	local optionGap = 2
-	local menuPad = 4
-	local menuHeight = menuPad * 2 + #options * optionHeight + math.max(#options - 1, 0) * optionGap
+	local optionHeight = 19
+	local optionGap = 1
+	local menuPad = 3
+	local maxMenuHeight = menuPad * 2 + 6 * optionHeight + 5 * optionGap
+	local menuHeight = math.min(maxMenuHeight, menuPad * 2 + #options * optionHeight + math.max(#options - 1, 0) * optionGap)
 
-	local menu = Instance.new("Frame")
+	local menu = Instance.new("ScrollingFrame")
 	menu.Name = "Menu"
 	menu.Position = UDim2.new(0, 0, 1, -3)
 	menu.Size = UDim2.new(1, 0, 0, menuHeight)
 	menu.BackgroundColor3 = COLORS.DropdownMenuBg
 	menu.BackgroundTransparency = 1
 	menu.BorderSizePixel = 0
+	menu.ScrollBarThickness = 2
+	menu.ScrollBarImageColor3 = Color3.fromHex("#3a3a3a")
+	menu.ScrollingDirection = Enum.ScrollingDirection.Y
+	menu.CanvasSize = UDim2.fromScale(0, 0)
+	menu.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	menu.Visible = false
 	menu.ZIndex = 50
 	menu.Parent = wrapper
@@ -4608,7 +4758,7 @@ local function createDropdownBase(
 		optLabel.Text = optText
 		optLabel.TextColor3 = COLORS.DropdownOption
 		optLabel.TextTransparency = 1
-		optLabel.TextSize = 14
+		optLabel.TextSize = 13
 		optLabel.FontFace = Font.new(MANROPE_FONT, Enum.FontWeight.Medium)
 		optLabel.TextXAlignment = Enum.TextXAlignment.Left
 		optLabel.TextYAlignment = Enum.TextYAlignment.Center
@@ -4619,7 +4769,7 @@ local function createDropdownBase(
 		checkHolder.Name = "Check"
 		checkHolder.AnchorPoint = Vector2.new(1, 0.5)
 		checkHolder.Position = UDim2.fromScale(1, 0.5)
-		checkHolder.Size = UDim2.fromOffset(12, 12)
+		checkHolder.Size = UDim2.fromOffset(10, 10)
 		checkHolder.BackgroundTransparency = 1
 		checkHolder.Parent = optBtn
 
@@ -4756,9 +4906,9 @@ local function createDropdownBase(
 		if isMulti then
 			if type(value) == "table" then
 				for k, v in pairs(value) do
-					if type(k) == "number" and type(v) == "string" then
+					if type(k) == "number" and type(v) == "string" and table.find(options, v) then
 						selectedMap[v] = true
-					elseif type(k) == "string" and v == true then
+					elseif type(k) == "string" and v == true and table.find(options, k) then
 						selectedMap[k] = true
 					end
 				end
@@ -4769,7 +4919,7 @@ local function createDropdownBase(
 				callback(getSelectedList())
 			end
 		else
-			if type(value) == "string" then
+			if type(value) == "string" and table.find(options, value) then
 				selectedMap[value] = true
 			end
 			refreshHeaderText(instant)
@@ -5125,25 +5275,27 @@ function createEspPreview(parent: Instance, options: { [string]: any }?)
 	function p:Reset() self.Yaw = math.pi; self.Pitch = 0; self.Zoom = 1 end
 
 	function p:_updateContext(sz, halfFov)
-		local rotation = CFrame.Angles(self.Pitch, self.Yaw, 0)
 		local tanHalf = math.tan(halfFov)
 		local aspect = sz.X / math.max(sz.Y, 1)
+		local camCF = self.Camera.CFrame
 
+		-- Project world coordinates into 2D viewport space
 		local function project(worldPos: Vector3)
-			local localPos = rotation:Inverse():PointToWorldSpace(worldPos)
-			if localPos.Z <= 0.05 then
+			local localPos = camCF:PointToObjectSpace(worldPos)
+			local depth = -localPos.Z
+			if depth <= 0.05 then
 				return nil
 			end
 			return Vector2.new(
-				sz.X * 0.5 + (localPos.X / (localPos.Z * tanHalf * aspect)) * sz.X * 0.5,
-				sz.Y * 0.5 - (localPos.Y / (localPos.Z * tanHalf)) * sz.Y * 0.5
+				sz.X * 0.5 + (localPos.X / (depth * tanHalf * aspect)) * sz.X * 0.5,
+				sz.Y * 0.5 - (localPos.Y / (depth * tanHalf)) * sz.Y * 0.5
 			)
 		end
 
 		local lo = Vector2.new(math.huge, math.huge)
 		local hi = -lo
 		for _, point in ipairs(self.Corners) do
-			local screen = project(rotation:PointToWorldSpace(point))
+			local screen = project(point)
 			if screen then
 				lo = Vector2.new(math.min(lo.X, screen.X), math.min(lo.Y, screen.Y))
 				hi = Vector2.new(math.max(hi.X, screen.X), math.max(hi.Y, screen.Y))
@@ -5708,6 +5860,10 @@ function createEspPreview(parent: Instance, options: { [string]: any }?)
 		end
 	end))
 
+	table.insert(p.Connections, UserInputService.WindowFocusReleased:Connect(function()
+		isDragging = false
+	end))
+
 	table.insert(p.Connections, hit.InputChanged:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseWheel then
 			p:SetZoom(p.Zoom + input.Position.Z * 0.07)
@@ -6089,6 +6245,8 @@ setUiSettingsOpen = function(state: boolean)
 	isUiSettingsOpen = state
 	uiSettingsAnimToken += 1
 	local myToken = uiSettingsAnimToken
+	local gx = if gui then gui.Position.X.Offset else 0
+	local gy = if gui then gui.Position.Y.Offset else 0
 
 	local modalInfo = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	local gearInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -6106,8 +6264,9 @@ setUiSettingsOpen = function(state: boolean)
 			activeListeningCancel()
 		end
 
+		uiSettingsModal.Position = UDim2.new(0.5, gx - 129, 0.5, gy + 198)
 		uiSettingsModal.Visible = true
-		TweenService:Create(uiSettingsModal, modalInfo, { Position = UDim2.new(0.5, -129, 0.5, 192) }):Play()
+		TweenService:Create(uiSettingsModal, modalInfo, { Position = UDim2.new(0.5, gx - 129, 0.5, gy + 192) }):Play()
 		TweenService:Create(uiModalGroup, modalInfo, { GroupTransparency = 0 }):Play()
 		TweenService:Create(uiModalStroke, modalInfo, { Transparency = 0 }):Play()
 		TweenService:Create(uiModalScale, modalInfo, { Scale = 1 }):Play()
@@ -6119,7 +6278,7 @@ setUiSettingsOpen = function(state: boolean)
 			activeListeningCancel()
 		end
 
-		local closeTween = TweenService:Create(uiSettingsModal, modalInfo, { Position = UDim2.new(0.5, -129, 0.5, 198) })
+		local closeTween = TweenService:Create(uiSettingsModal, modalInfo, { Position = UDim2.new(0.5, gx - 129, 0.5, gy + 198) })
 		closeTween:Play()
 		TweenService:Create(uiModalGroup, modalInfo, { GroupTransparency = 1 }):Play()
 		TweenService:Create(uiModalStroke, modalInfo, { Transparency = 1 }):Play()
@@ -6130,6 +6289,12 @@ setUiSettingsOpen = function(state: boolean)
 				uiSettingsModal.Visible = false
 			end
 		end)
+	end
+end
+
+syncUiSettingsModalPos = function()
+	if isUiSettingsOpen and uiSettingsModal then
+		uiSettingsModal.Position = UDim2.new(0.5, currentDragOffsetX - 129, 0.5, currentDragOffsetY + 192)
 	end
 end
 
