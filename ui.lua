@@ -1307,13 +1307,6 @@ function Library:CreateWindow(config: { [string]: any }?)
 	guiStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	guiStroke.Parent = gui
 
-	local screenHeight = screenGui.AbsoluteSize.Y
-	BASE_SCALE = if screenHeight > 0 then math.clamp(screenHeight / 760, 1, 1.25) else 1
-
-	local guiScale = Instance.new("UIScale")
-	guiScale.Scale = BASE_SCALE
-	guiScale.Parent = gui
-
 local container = Instance.new("CanvasGroup")
 container.Name = "Container"
 container.Size = UDim2.fromScale(1, 1)
@@ -1483,36 +1476,30 @@ local tabAnimToken = 0
 local tabCount = 0
 local content: Frame? = nil
 
-local function animatePanel(panel: Frame?, show: boolean, instant: boolean?, tokenCheck: (() -> boolean)?)
+local function animatePanel(panel: CanvasGroup?, show: boolean, instant: boolean?, tokenCheck: (() -> boolean)?)
 	if not panel then
 		return
 	end
-	local scaleObj = panel:FindFirstChildOfClass("UIScale")
 	local info = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 	if instant then
 		panel.Visible = show
-		if scaleObj then
-			scaleObj.Scale = if show then 1 else 0.985
-		end
+		panel.GroupTransparency = if show then 0 else 1
 		return
 	end
 
 	if show then
-		if scaleObj then
-			scaleObj.Scale = 0.985
-		end
+		panel.GroupTransparency = 1
 		panel.Visible = true
-		if scaleObj then
-			TweenService:Create(scaleObj, info, { Scale = 1 }):Play()
-		end
+		TweenService:Create(panel, info, { GroupTransparency = 0 }):Play()
 	elseif panel.Visible then
-		if scaleObj then
-			scaleObj.Scale = 0.985
-		end
-		if not tokenCheck or tokenCheck() then
-			panel.Visible = false
-		end
+		local t = TweenService:Create(panel, info, { GroupTransparency = 1 })
+		t:Play()
+		t.Completed:Connect(function(playbackState)
+			if playbackState == Enum.PlaybackState.Completed and (not tokenCheck or tokenCheck()) then
+				panel.Visible = false
+			end
+		end)
 	end
 end
 
@@ -1596,7 +1583,7 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 	local iconLabel = Instance.new("ImageLabel")
 	iconLabel.Name = "Icon"
 	iconLabel.LayoutOrder = 1
-	iconLabel.Size = UDim2.fromOffset(16, 16)
+	iconLabel.Size = UDim2.fromOffset(14, 14)
 	iconLabel.BackgroundTransparency = 1
 	iconLabel.Visible = hasIcon
 	iconLabel.Image = resolvedIcon
@@ -1629,7 +1616,7 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 	local label = Instance.new("TextLabel")
 	label.Name = "Label"
 	label.LayoutOrder = 2
-	label.Size = if hasIcon then UDim2.new(1, -24, 1, 0) else UDim2.fromScale(1, 1)
+	label.Size = if hasIcon then UDim2.new(1, -22, 1, 0) else UDim2.fromScale(1, 1)
 	label.BackgroundTransparency = 1
 	label.Text = name
 	label.TextColor3 = Color3.new(1, 1, 1)
@@ -1664,17 +1651,14 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 	textActiveGradient.Parent = labelActive
 	table.insert(accentGradients, textActiveGradient)
 
-	local tabGroup = Instance.new("Frame")
+	local tabGroup = Instance.new("CanvasGroup")
 	tabGroup.Name = "TabPanel_" .. tabId
 	tabGroup.Size = UDim2.fromScale(1, 1)
 	tabGroup.BackgroundTransparency = 1
 	tabGroup.BorderSizePixel = 0
+	tabGroup.GroupTransparency = 1
 	tabGroup.Visible = false
 	tabGroup.Parent = content :: Instance
-
-	local tabScale = Instance.new("UIScale")
-	tabScale.Scale = 0.985
-	tabScale.Parent = tabGroup
 
 	local tabData = {
 		Button = tabBtn,
@@ -1868,17 +1852,14 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 		subLabel.TextYAlignment = Enum.TextYAlignment.Center
 		subLabel.Parent = btn
 
-		local panel = Instance.new("Frame")
+		local panel = Instance.new("CanvasGroup")
 		panel.Name = "SubtabPanel_" .. subId
 		panel.Size = UDim2.fromScale(1, 1)
 		panel.BackgroundTransparency = 1
 		panel.BorderSizePixel = 0
+		panel.GroupTransparency = 1
 		panel.Visible = false
 		panel.Parent = subtabState.Body
-
-		local panelScale = Instance.new("UIScale")
-		panelScale.Scale = 1
-		panelScale.Parent = panel
 
 		subtabState.Buttons[subId] = { Button = btn, Label = subLabel, Stroke = stroke, Hovered = false }
 		subtabState.Panels[subId] = panel
@@ -2093,7 +2074,7 @@ settingsBtn = Instance.new("ImageButton")
 settingsBtn.Name = "SettingsBtn"
 settingsBtn.AnchorPoint = Vector2.new(1, 0.5)
 settingsBtn.Position = UDim2.fromScale(1, 0.5)
-settingsBtn.Size = UDim2.fromOffset(16, 16)
+settingsBtn.Size = UDim2.fromOffset(13, 13)
 settingsBtn.BackgroundTransparency = 1
 settingsBtn.AutoButtonColor = false
 settingsBtn.Image = SETTINGS_ICON
@@ -2136,14 +2117,12 @@ content.Parent = container
 			gui.Visible = true
 			TweenService:Create(container, info, { GroupTransparency = 0 }):Play()
 			TweenService:Create(guiStroke, info, { Transparency = 0 }):Play()
-			TweenService:Create(guiScale, info, { Scale = BASE_SCALE }):Play()
 		else
 			closeAllPopups()
 
 			local closeTween = TweenService:Create(container, info, { GroupTransparency = 1 })
 			closeTween:Play()
 			TweenService:Create(guiStroke, info, { Transparency = 1 }):Play()
-			TweenService:Create(guiScale, info, { Scale = BASE_SCALE * 0.97 }):Play()
 
 			closeTween.Completed:Connect(function(playbackState)
 				if playbackState == Enum.PlaybackState.Completed and guiAnimToken == myToken and not isGuiOpen then
@@ -2543,10 +2522,6 @@ function createKeybindWidget(
 	menuStroke.Transparency = 1
 	menuStroke.Parent = menu
 
-	local menuScale = Instance.new("UIScale")
-	menuScale.Scale = 0.98
-	menuScale.Parent = menu
-
 	local menuPadding = Instance.new("UIPadding")
 	menuPadding.PaddingTop = UDim.new(0, menuPad)
 	menuPadding.PaddingBottom = UDim.new(0, menuPad)
@@ -2650,7 +2625,6 @@ function createKeybindWidget(
 				BackgroundTransparency = 0,
 			}):Play()
 			TweenService:Create(menuStroke, menuInfo, { Transparency = 0 }):Play()
-			TweenService:Create(menuScale, menuInfo, { Scale = 1 }):Play()
 
 			for _, opt in ipairs(optionRows) do
 				local active = (opt.Mode == currentMode)
@@ -2670,7 +2644,6 @@ function createKeybindWidget(
 			})
 			closeTween:Play()
 			TweenService:Create(menuStroke, menuInfo, { Transparency = 1 }):Play()
-			TweenService:Create(menuScale, menuInfo, { Scale = 0.98 }):Play()
 
 			for _, opt in ipairs(optionRows) do
 				TweenService:Create(opt.Label, menuInfo, { TextTransparency = 1 }):Play()
@@ -3647,10 +3620,6 @@ function createColorpicker(
 	popoverStroke.Transparency = 1
 	popoverStroke.Parent = popover
 
-	local popoverScale = Instance.new("UIScale")
-	popoverScale.Scale = BASE_SCALE * 0.98
-	popoverScale.Parent = popover
-
 	local popoverContent = Instance.new("Frame")
 	popoverContent.Name = "Content"
 	popoverContent.Size = UDim2.fromScale(1, 1)
@@ -3936,7 +3905,6 @@ function createColorpicker(
 				BackgroundTransparency = 0,
 			}):Play()
 			TweenService:Create(popoverStroke, info, { Transparency = 0 }):Play()
-			TweenService:Create(popoverScale, info, { Scale = BASE_SCALE }):Play()
 			TweenService:Create(areaClip, info, { GroupTransparency = 0 }):Play()
 			TweenService:Create(areaStroke, info, { Transparency = 0 }):Play()
 			TweenService:Create(areaHandleStroke, info, { Transparency = 0 }):Play()
@@ -3955,7 +3923,6 @@ function createColorpicker(
 			})
 			closeTween:Play()
 			TweenService:Create(popoverStroke, info, { Transparency = 1 }):Play()
-			TweenService:Create(popoverScale, info, { Scale = BASE_SCALE * 0.98 }):Play()
 			TweenService:Create(areaClip, info, { GroupTransparency = 1 }):Play()
 			TweenService:Create(areaStroke, info, { Transparency = 1 }):Play()
 			TweenService:Create(areaHandleStroke, info, { Transparency = 1 }):Play()
@@ -4559,10 +4526,6 @@ local function createDropdownBase(
 	menuStroke.Transparency = 1
 	menuStroke.Parent = menu
 
-	local menuScale = Instance.new("UIScale")
-	menuScale.Scale = 0.98
-	menuScale.Parent = menu
-
 	local menuPadding = Instance.new("UIPadding")
 	menuPadding.PaddingTop = UDim.new(0, menuPad)
 	menuPadding.PaddingBottom = UDim.new(0, menuPad)
@@ -4697,7 +4660,6 @@ local function createDropdownBase(
 				ScrollBarImageTransparency = 0,
 			}):Play()
 			TweenService:Create(menuStroke, menuInfo, { Transparency = 0 }):Play()
-			TweenService:Create(menuScale, menuInfo, { Scale = 1 }):Play()
 
 			for _, row in ipairs(optionRows) do
 				local active = (selectedMap[row.Value] == true)
@@ -4728,7 +4690,6 @@ local function createDropdownBase(
 			})
 			closeTween:Play()
 			TweenService:Create(menuStroke, menuInfo, { Transparency = 1 }):Play()
-			TweenService:Create(menuScale, menuInfo, { Scale = 0.98 }):Play()
 
 			for _, row in ipairs(optionRows) do
 				TweenService:Create(row.Button, menuInfo, { BackgroundTransparency = 1 }):Play()
@@ -5970,10 +5931,6 @@ uiModalStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 uiModalStroke.Transparency = 1
 uiModalStroke.Parent = uiSettingsModal
 
-local uiModalScale = Instance.new("UIScale")
-uiModalScale.Scale = BASE_SCALE * 0.98
-uiModalScale.Parent = uiSettingsModal
-
 local uiModalGroup = Instance.new("CanvasGroup")
 uiModalGroup.Name = "Group"
 uiModalGroup.Size = UDim2.fromScale(1, 1)
@@ -6296,7 +6253,6 @@ setUiSettingsOpen = function(state: boolean)
 		TweenService:Create(uiSettingsModal, modalInfo, { Position = getModalUiPosition(8) }):Play()
 		TweenService:Create(uiModalGroup, modalInfo, { GroupTransparency = 0 }):Play()
 		TweenService:Create(uiModalStroke, modalInfo, { Transparency = 0 }):Play()
-		TweenService:Create(uiModalScale, modalInfo, { Scale = BASE_SCALE }):Play()
 	else
 		if activePopupClose then
 			activePopupClose()
@@ -6309,7 +6265,6 @@ setUiSettingsOpen = function(state: boolean)
 		closeTween:Play()
 		TweenService:Create(uiModalGroup, modalInfo, { GroupTransparency = 1 }):Play()
 		TweenService:Create(uiModalStroke, modalInfo, { Transparency = 1 }):Play()
-		TweenService:Create(uiModalScale, modalInfo, { Scale = BASE_SCALE * 0.98 }):Play()
 
 		closeTween.Completed:Connect(function(playbackState)
 			if playbackState == Enum.PlaybackState.Completed and uiSettingsAnimToken == myToken and not isUiSettingsOpen then
@@ -6430,10 +6385,6 @@ notifyImpl = function(text: string, toastType: string?, duration: number?)
 	toastStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	toastStroke.Transparency = 1
 	toastStroke.Parent = toast
-
-	local toastScale = Instance.new("UIScale")
-	toastScale.Scale = BASE_SCALE * 0.98
-	toastScale.Parent = toast
 
 	local toastPadding = Instance.new("UIPadding")
 	toastPadding.PaddingTop = UDim.new(0, 6)
@@ -6566,7 +6517,6 @@ notifyImpl = function(text: string, toastType: string?, duration: number?)
 
 	local tweenInfo = TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	TweenService:Create(toast, tweenInfo, { Position = UDim2.fromOffset(0, 0) }):Play()
-	TweenService:Create(toastScale, tweenInfo, { Scale = BASE_SCALE }):Play()
 	for _, item in ipairs(fadeItems) do
 		TweenService:Create(item.Obj, tweenInfo, { [item.Prop] = item.Show }):Play()
 	end
@@ -6580,7 +6530,6 @@ notifyImpl = function(text: string, toastType: string?, duration: number?)
 
 		local hideTween = TweenService:Create(toast, tweenInfo, { Position = UDim2.fromOffset(0, 8) })
 		hideTween:Play()
-		TweenService:Create(toastScale, tweenInfo, { Scale = BASE_SCALE * 0.98 }):Play()
 		for _, item in ipairs(fadeItems) do
 			TweenService:Create(item.Obj, tweenInfo, { [item.Prop] = 1 }):Play()
 		end
