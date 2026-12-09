@@ -24,22 +24,27 @@ local function httpGet(url: string): string?
 	return nil
 end
 
-local function getUiParent(): Instance
+-- Parent the ScreenGui where we are actually allowed to write, with a fallback to PlayerGui
+local function mountScreenGui(guiInstance: ScreenGui)
 	if gethui then
-		local hiddenUi = gethui()
-		if hiddenUi then
-			return hiddenUi
+		local okHidden, hiddenUi = pcall(gethui)
+		if okHidden and hiddenUi and pcall(function()
+			guiInstance.Parent = hiddenUi
+		end) then
+			return
 		end
 	end
 
-	local ok, coreGui = pcall(function()
+	local okCore, coreGui = pcall(function()
 		return game:GetService("CoreGui")
 	end)
-	if ok and coreGui then
-		return coreGui
+	if okCore and coreGui and pcall(function()
+		guiInstance.Parent = coreGui
+	end) then
+		return
 	end
 
-	return playerGui
+	guiInstance.Parent = playerGui
 end
 
 local ASSET_FOLDER = "AsterUI"
@@ -49,6 +54,24 @@ local function ensureAssetFolder(): string
 		pcall(makefolder, ASSET_FOLDER)
 	end
 	return ASSET_FOLDER
+end
+
+-- Treat an empty or unreadable cache file as missing so that it is downloaded again
+local function fileIsUsable(path: string): boolean
+	if not isfile or not isfile(path) then
+		return false
+	end
+	if not readfile then
+		return true
+	end
+	local ok, data = pcall(readfile, path)
+	if ok and type(data) == "string" and #data > 0 then
+		return true
+	end
+	if delfile then
+		pcall(delfile, path)
+	end
+	return false
 end
 
 -- Safely resolve custom asset with write flush check and pcall
@@ -90,7 +113,7 @@ local function loadManropeFont(): string
 	local faces = {}
 	for _, item in ipairs(weights) do
 		local filePath = folder .. "/" .. item.File
-		if not isfile(filePath) then
+		if not fileIsUsable(filePath) then
 			local fontData = httpGet(baseUrl .. item.File)
 			if not fontData then
 				return fallback
@@ -234,6 +257,11 @@ local function serializeEnumKey(key: (Enum.KeyCode | Enum.UserInputType)?): stri
 	return nil
 end
 
+local function isValidKey(key: any): boolean
+	return typeof(key) == "EnumItem"
+		and (key.EnumType == Enum.KeyCode or key.EnumType == Enum.UserInputType)
+end
+
 local function deserializeEnumKey(str: any): (Enum.KeyCode | Enum.UserInputType)?
 	if type(str) ~= "string" then return nil end
 	local kind, name = string.match(str, "^([^:]+):(.+)$")
@@ -354,10 +382,18 @@ local function inflateZlib(zlibData: string): { number }?
 		return val
 	end
 
-	local function decodeSym(tree): number
+	local function decodeSym(tree): number?
 		local node = tree
-		while node.sym == nil do
+		local guard = 0
+		while node and node.sym == nil do
 			node = node[readBits(1)]
+			guard += 1
+			if guard > 64 then
+				return nil
+			end
+		end
+		if not node then
+			return nil
 		end
 		return node.sym
 	end
@@ -388,6 +424,9 @@ local function inflateZlib(zlibData: string): { number }?
 			bitbuf = 0
 			bitcnt = 0
 			local l1, l2 = string.byte(zlibData, pos, pos + 1)
+			if not l1 or not l2 then
+				return nil
+			end
 			pos += 4
 			local len = l1 + l2 * 256
 			for i = 0, len - 1 do
@@ -413,7 +452,9 @@ local function inflateZlib(zlibData: string): { number }?
 				local total = hlit + hdist
 				while #allLengths < total do
 					local sym = decodeSym(clTree)
-					if sym < 16 then
+					if sym == nil then
+						return nil
+					elseif sym < 16 then
 						allLengths[#allLengths + 1] = sym
 					elseif sym == 16 then
 						local prev = allLengths[#allLengths] or 0
@@ -443,15 +484,24 @@ local function inflateZlib(zlibData: string): { number }?
 
 			while true do
 				local sym = decodeSym(litTree)
-				if sym < 256 then
+				if sym == nil then
+					return nil
+				elseif sym < 256 then
 					out[#out + 1] = sym
 				elseif sym == 256 then
 					break
 				else
 					local lIdx = sym - 256
 					local length = lenBase[lIdx] + readBits(lenExtra[lIdx])
-					local dIdx = decodeSym(distTree) + 1
+					local dSym = decodeSym(distTree)
+					if dSym == nil then
+						return nil
+					end
+					local dIdx = dSym + 1
 					local dist = distBase[dIdx] + readBits(distExtra[dIdx])
+					if not length or dist <= 0 or dist > #out then
+						return nil
+					end
 					for _ = 1, length do
 						out[#out + 1] = out[#out - dist + 1]
 					end
@@ -490,6 +540,9 @@ local function ensureWhitePng(pngBytes: string): string
 
 	while pos + 7 <= #pngBytes do
 		local len = readU32BE(pngBytes, pos)
+		if pos + len + 10 > #pngBytes then
+			return pngBytes
+		end
 		local cType = pngBytes:sub(pos + 4, pos + 7)
 		local data = pngBytes:sub(pos + 8, pos + 7 + len)
 		pos += 12 + len
@@ -509,9 +562,23 @@ local function ensureWhitePng(pngBytes: string): string
 	end
 
 	if colorType == 3 then
+		-- Invert the palette only when it is actually dark
+		local invertPalette = false
+		for _, ch in ipairs(chunks) do
+			if ch.Type == "PLTE" and #ch.Data >= 3 then
+				local sum, count = 0, 0
+				for i = 1, #ch.Data - 2, 3 do
+					local r, g, b = string.byte(ch.Data, i, i + 2)
+					sum += (r + g + b) / 3
+					count += 1
+				end
+				invertPalette = count > 0 and (sum / count) < 128
+			end
+		end
+
 		local out = { "\137PNG\r\n\026\n" }
 		for _, ch in ipairs(chunks) do
-			if ch.Type == "PLTE" then
+			if ch.Type == "PLTE" and invertPalette then
 				local newBytes = {}
 				for i = 1, #ch.Data do
 					newBytes[i] = string.char(255 - string.byte(ch.Data, i))
@@ -580,6 +647,17 @@ local function ensureWhitePng(pngBytes: string): string
 					lumCount += 1
 				end
 			end
+		elseif colorType == 2 then
+			for x = 0, width - 1 do
+				local idx = outRowOffset + x * 3 + 1
+				lumSum += (pixels[idx] + pixels[idx + 1] + pixels[idx + 2]) / 3
+				lumCount += 1
+			end
+		elseif colorType == 0 then
+			for x = 0, width - 1 do
+				lumSum += pixels[outRowOffset + x + 1]
+				lumCount += 1
+			end
 		end
 	end
 
@@ -610,7 +688,7 @@ local function loadCustomIcon(fileName: string, url: string): string
 	local folder = ensureAssetFolder()
 
 	local whitePath = folder .. "/white_" .. fileName
-	if not isfile(whitePath) then
+	if not fileIsUsable(whitePath) then
 		local data = httpGet(url)
 		if type(data) ~= "string" or #data == 0 then
 			return "rbxassetid://0"
@@ -643,7 +721,7 @@ local function loadCheckmarkIcon(): string
 	local folder = ensureAssetFolder()
 
 	local path = folder .. "/checkmark_9x7.png"
-	if not isfile(path) then
+			if not fileIsUsable(path) then
 		local scale = 3
 		local width, height = 9 * scale, 7 * scale
 		local radius = 1.25 / 2
@@ -733,7 +811,7 @@ local function loadCloseIcon(): string
 	local folder = ensureAssetFolder()
 
 	local path = folder .. "/close_11x11.png"
-	if not isfile(path) then
+			if not fileIsUsable(path) then
 		local scale = 3
 		local width, height = 11 * scale, 11 * scale
 		local radius = 0.46
@@ -910,7 +988,7 @@ local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "AstraGui"
 screenGui.ResetOnSpawn = false
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui.Parent = getUiParent()
+mountScreenGui(screenGui)
 
 local BASE_SCALE = 1
 
@@ -2133,7 +2211,7 @@ content.Parent = container
 	end
 
 	-- Sync ToggleKey passed to CreateWindow
-	if config.ToggleKey ~= nil and Library._uiKeybind then
+	if Library._uiKeybind and isValidKey(config.ToggleKey) then
 		Library._uiKeybind.SetKey(config.ToggleKey)
 	end
 
@@ -2203,15 +2281,7 @@ function Library:ImportConfig(configKey: string): (boolean, string?)
 		return false, "Failed to parse config"
 	end
 
-	if type(data.t) == "table" then
-		for idx, val in pairs(data.t) do
-			local toggle = Library.Toggles[idx]
-			if toggle and toggle.SetValue then
-				toggle:SetValue(val == true)
-			end
-		end
-	end
-
+	-- Options first: setting the mode of a keybind resets its active state, so toggles come after
 	if type(data.o) == "table" then
 		for idx, val in pairs(data.o) do
 			local opt = Library.Options[idx]
@@ -2229,8 +2299,22 @@ function Library:ImportConfig(configKey: string): (boolean, string?)
 						opt:SetValue(deserializeEnumKey(val.k))
 					end
 				elseif opt.SetValue then
-					opt:SetValue(val)
+					-- Only pass values that match the option type
+					if (opt.Type == "Slider" and type(val) == "number")
+						or (opt.Type == "Input" and type(val) == "string")
+						or (opt.Type == "Dropdown" and (type(val) == "string" or type(val) == "table")) then
+						opt:SetValue(val)
+					end
 				end
+			end
+		end
+	end
+
+	if type(data.t) == "table" then
+		for idx, val in pairs(data.t) do
+			local toggle = Library.Toggles[idx]
+			if toggle and toggle.SetValue then
+				toggle:SetValue(val == true)
 			end
 		end
 	end
@@ -2242,7 +2326,8 @@ function Library:ImportConfig(configKey: string): (boolean, string?)
 				Library._accentPicker.SetValue(col, true)
 			end
 		end
-		if Library._uiKeybind and data.u.k ~= nil then
+		if Library._uiKeybind then
+			-- Also clear the key when the config has none
 			Library._uiKeybind.SetKey(deserializeEnumKey(data.u.k))
 		end
 	end
@@ -2322,15 +2407,15 @@ local KEY_DISPLAY_NAMES = {
 
 local KEYBIND_MODES = { "Hold", "Toggle", "Always" }
 
-local function formatKeybind(key: (Enum.KeyCode | Enum.UserInputType)?): string
-	if key == nil then
+local function formatKeybind(key: any): string
+	if not isValidKey(key) then
 		return "None"
 	end
 	return KEY_DISPLAY_NAMES[key] or key.Name
 end
 
-local function matchesKeybindInput(input: InputObject, key: (Enum.KeyCode | Enum.UserInputType)?): boolean
-	if key == nil then
+local function matchesKeybindInput(input: InputObject, key: any): boolean
+	if not isValidKey(key) then
 		return false
 	end
 	if key.EnumType == Enum.KeyCode then
@@ -2659,7 +2744,8 @@ function createKeybindWidget(
 					menu.Visible = false
 					if not isListening then
 						row.ZIndex = 1
-						if card then
+						-- Do not drop the card below another popup that is already open
+						if card and activePopupClose == nil then
 							card.ZIndex = 1
 						end
 					end
@@ -2707,7 +2793,7 @@ function createKeybindWidget(
 			end)
 		elseif not isMenuOpen then
 			row.ZIndex = 1
-			if card then
+			if card and activePopupClose == nil then
 				card.ZIndex = 1
 			end
 		end
@@ -2862,6 +2948,9 @@ function createKeybindWidget(
 
 	local inputBeganConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if isListening and listeningArmed then
+			if UserInputService:GetFocusedTextBox() ~= nil then
+				return
+			end
 			local uType = input.UserInputType
 			if uType == Enum.UserInputType.Keyboard then
 				if input.KeyCode == Enum.KeyCode.Unknown then
@@ -2892,9 +2981,6 @@ function createKeybindWidget(
 					local pos = Vector2.new(input.Position.X, input.Position.Y)
 					if isPointInGui(btn, pos) then
 						suppressNextMenuClick = true
-						task.delay(0.35, function()
-							suppressNextMenuClick = false
-						end)
 					end
 				end
 				currentKey = uType
@@ -2957,6 +3043,12 @@ function createKeybindWidget(
 	end)
 
 	local inputEndedConn = UserInputService.InputEnded:Connect(function(input)
+		-- Clear the suppressed menu click only after the button is released
+		if input.UserInputType == Enum.UserInputType.MouseButton2 and suppressNextMenuClick then
+			task.delay(0.08, function()
+				suppressNextMenuClick = false
+			end)
+		end
 		if not isListening and currentKey ~= nil and currentMode == "Hold" then
 			if matchesKeybindInput(input, currentKey) and isActive then
 				isActive = false
@@ -3020,6 +3112,9 @@ function createKeybindWidget(
 		end,
 		IsActive = function(): boolean
 			return isActive
+		end,
+		SetActive = function(state: boolean)
+			isActive = state == true
 		end,
 		SetMenuOpen = setMenuOpen,
 	}
@@ -3147,10 +3242,21 @@ function createCard(parent: Instance, title: string)
 	}
 end
 
+-- Take the highest existing order + 1 so that deleting a child cannot create duplicates
+local function nextLayoutOrder(parent: Instance): number
+	local maxOrder = 0
+	for _, child in ipairs(parent:GetChildren()) do
+		if child:IsA("GuiObject") then
+			maxOrder = math.max(maxOrder, child.LayoutOrder)
+		end
+	end
+	return maxOrder + 1
+end
+
 function createDivider(parent: Instance)
 	local wrapper = Instance.new("Frame")
 	wrapper.Name = "CardDivider"
-	wrapper.LayoutOrder = #parent:GetChildren() + 1
+	wrapper.LayoutOrder = nextLayoutOrder(parent)
 	wrapper.Size = UDim2.new(1, 0, 0, 5)
 	wrapper.BackgroundTransparency = 1
 	wrapper.BorderSizePixel = 0
@@ -3174,7 +3280,7 @@ function createCheckbox(parent: Instance, text: string, defaultValue: boolean?, 
 
 	local row = Instance.new("Frame")
 	row.Name = "Checkbox_" .. text
-	row.LayoutOrder = #parent:GetChildren() + 1
+	row.LayoutOrder = nextLayoutOrder(parent)
 	row.Size = UDim2.new(1, 0, 0, 16)
 	row.BackgroundTransparency = 1
 	row.BorderSizePixel = 0
@@ -3309,9 +3415,15 @@ function createCheckbox(parent: Instance, text: string, defaultValue: boolean?, 
 	label.TextTruncate = Enum.TextTruncate.AtEnd
 	label.Parent = item
 
+	local keybindObj = nil
+
 	local function setValue(state: boolean, instant: boolean?)
 		local changed = (state ~= isChecked)
 		isChecked = state
+		-- Keep the bound keybind widget in sync so its next trigger toggles correctly
+		if keybindObj then
+			keybindObj.SetActive(state)
+		end
 		local fillTrans = if state then 0 else 1
 		local strokeTrans = if state then 1 else 0
 		local strokeColor = if (not state and isHovered) then COLORS.KeybindBorderHover else COLORS.CheckboxBorder
@@ -3395,8 +3507,6 @@ function createCheckbox(parent: Instance, text: string, defaultValue: boolean?, 
 		setValue(not isChecked, false)
 	end)
 
-	local keybindObj = nil
-
 	local function addKeybind(
 		self,
 		defaultKey: (Enum.KeyCode | Enum.UserInputType)?,
@@ -3432,6 +3542,11 @@ function createCheckbox(parent: Instance, text: string, defaultValue: boolean?, 
 		)
 		updateToggleWidth(keybindObj.Instance.Size.X.Offset + 2)
 
+		-- A checkbox bound in Always mode must start checked
+		if defaultMode == "Always" then
+			setValue(true, true)
+		end
+
 		return keybindObj
 	end
 
@@ -3459,7 +3574,7 @@ function createKeybind(
 )
 	local row = Instance.new("Frame")
 	row.Name = "Keybind_" .. text
-	row.LayoutOrder = #parent:GetChildren() + 1
+	row.LayoutOrder = nextLayoutOrder(parent)
 	row.Size = UDim2.new(1, 0, 0, 19)
 	row.BackgroundTransparency = 1
 	row.BorderSizePixel = 0
@@ -3531,7 +3646,7 @@ function createColorpicker(
 
 	local item = Instance.new("Frame")
 	item.Name = "Colorpicker_" .. text
-	item.LayoutOrder = #parent:GetChildren() + 1
+	item.LayoutOrder = nextLayoutOrder(parent)
 	item.Size = UDim2.new(1, 0, 0, 18)
 	item.BackgroundTransparency = 1
 	item.BorderSizePixel = 0
@@ -4039,6 +4154,10 @@ function createColorpicker(
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.Touch then
 			local pos = Vector2.new(input.Position.X, input.Position.Y)
 			if not isPointInGui(swatchBtn, pos) and not isPointInGui(popover, pos) then
+				Library._pickerJustClosed = true
+				task.defer(function()
+					Library._pickerJustClosed = false
+				end)
 				setOpen(false)
 			end
 		end
@@ -4098,12 +4217,17 @@ function createSlider(
 	local stepVal = if step and step > 0 then step else 1
 	local suffix = unit or ""
 
-	local stepStr = string.lower(tostring(stepVal))
-	local mantissa, expStr = string.match(stepStr, "^([^e]+)e%-(%d+)$")
-	local baseStr = mantissa or stepStr
-	local dotPos = string.find(baseStr, "%.")
-	-- Sum fractional digits in the mantissa with the negative exponent
-	local decimals = (if dotPos then (#baseStr - dotPos) else 0) + (if expStr then (tonumber(expStr) or 0) else 0)
+	local function countDecimals(value: number): number
+		local str = string.lower(tostring(value))
+		local mantissa, expStr = string.match(str, "^([^e]+)e%-(%d+)$")
+		local baseStr = mantissa or str
+		local dotPos = string.find(baseStr, "%.")
+		-- Sum fractional digits in the mantissa with the negative exponent
+		return (if dotPos then (#baseStr - dotPos) else 0) + (if expStr then (tonumber(expStr) or 0) else 0)
+	end
+
+	-- Take the fractional digits of Min into account too (Min = 0.25, Step = 1 must show 0.25)
+	local decimals = math.max(countDecimals(stepVal), countDecimals(min))
 	local roundFactor = 10 ^ decimals
 
 	local function snapValue(val: number): number
@@ -4126,7 +4250,7 @@ function createSlider(
 
 	local item = Instance.new("Frame")
 	item.Name = "Slider_" .. text
-	item.LayoutOrder = #parent:GetChildren() + 1
+	item.LayoutOrder = nextLayoutOrder(parent)
 	item.Size = UDim2.new(1, 0, 0, 29)
 	item.BackgroundTransparency = 1
 	item.BorderSizePixel = 0
@@ -4416,7 +4540,7 @@ local function createDropdownBase(
 
 	local item = Instance.new("Frame")
 	item.Name = (if isMulti then "MultiDropdown_" else "Dropdown_") .. text
-	item.LayoutOrder = #parent:GetChildren() + 1
+	item.LayoutOrder = nextLayoutOrder(parent)
 	item.Size = UDim2.new(1, 0, 0, 14 + 4 + btnHeight)
 	item.BackgroundTransparency = 1
 	item.BorderSizePixel = 0
@@ -4705,7 +4829,8 @@ local function createDropdownBase(
 				if playbackState == Enum.PlaybackState.Completed and animToken == myToken and not isOpen then
 					menu.Visible = false
 					item.ZIndex = 1
-					if card then
+					-- Do not drop the card below another popup that is already open
+					if card and activePopupClose == nil then
 						card.ZIndex = 1
 					end
 				end
@@ -4984,7 +5109,7 @@ function createTextbox(
 )
 	local item = Instance.new("Frame")
 	item.Name = "Textbox_" .. text
-	item.LayoutOrder = #parent:GetChildren() + 1
+	item.LayoutOrder = nextLayoutOrder(parent)
 	item.Size = UDim2.new(1, 0, 0, 42)
 	item.BackgroundTransparency = 1
 	item.BorderSizePixel = 0
@@ -5047,12 +5172,19 @@ function createTextbox(
 	attachTextboxAnim(inputBox, boxStroke, textBox)
 
 	if callback then
+		local lastSentText = textBox.Text
+
 		textBox:GetPropertyChangedSignal("Text"):Connect(function()
+			lastSentText = textBox.Text
 			callback(textBox.Text, false)
 		end)
 
 		textBox.FocusLost:Connect(function(enterPressed)
-			callback(textBox.Text, enterPressed)
+			-- Do not repeat the callback when the text did not change
+			if textBox.Text ~= lastSentText then
+				lastSentText = textBox.Text
+				callback(textBox.Text, enterPressed)
+			end
 		end)
 	end
 
@@ -5150,7 +5282,7 @@ function createEspPreview(parent: Instance, options: { [string]: any }?)
 
 	local row = Instance.new("Frame")
 	row.Name = "PlayerPreview"
-	row.LayoutOrder = #parent:GetChildren() + 1
+	row.LayoutOrder = nextLayoutOrder(parent)
 	row.Size = UDim2.new(1, 0, 0, 200)
 	row.BackgroundColor3 = COLORS.EspPreviewBg
 	row.BorderSizePixel = 0
@@ -5386,7 +5518,12 @@ function createEspPreview(parent: Instance, options: { [string]: any }?)
 	end
 
 	function p:ClearCustom()
+		-- Collect the ids first: RemoveCustom mutates CustomLayers
+		local ids = {}
 		for id in pairs(self.CustomLayers) do
+			table.insert(ids, id)
+		end
+		for _, id in ipairs(ids) do
 			self:RemoveCustom(id)
 		end
 		table.clear(self.ModelHooks)
@@ -5574,7 +5711,9 @@ function createEspPreview(parent: Instance, options: { [string]: any }?)
 
 		for _, d in ipairs(model:GetDescendants()) do
 			if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("ParticleEmitter")
-				or d:IsA("Trail") or d:IsA("Beam") or d:IsA("Constraint") or d:IsA("WeldConstraint") then
+				or d:IsA("Trail") or d:IsA("Beam") or d:IsA("WeldConstraint")
+				-- Keep RigidConstraint: modern accessories and layered clothing use it
+				or (d:IsA("Constraint") and not d:IsA("RigidConstraint")) then
 				d:Destroy()
 			elseif d:IsA("BasePart") then
 				if not allowed[d] then
@@ -6060,7 +6199,7 @@ uiBodyLayout.SortOrder = Enum.SortOrder.LayoutOrder
 uiBodyLayout.Parent = uiModalBody
 
 local uiKeybind = createKeybind(uiModalBody, "Open / Close UI", libraryConfig.ToggleKey or Enum.KeyCode.LeftAlt, "Toggle", function(_, _, _, reason)
-	if reason == "Trigger" then
+	if reason == "Trigger" and setGuiOpen then
 		setGuiOpen(not isGuiOpen)
 	end
 end, false, true)
@@ -6075,7 +6214,7 @@ end)
 
 local cfgkeyRow = Instance.new("Frame")
 cfgkeyRow.Name = "Textbox_Cfgkey"
-cfgkeyRow.LayoutOrder = #uiModalBody:GetChildren() + 1
+cfgkeyRow.LayoutOrder = nextLayoutOrder(uiModalBody)
 cfgkeyRow.Size = UDim2.new(1, 0, 0, 20)
 cfgkeyRow.BackgroundTransparency = 1
 cfgkeyRow.BorderSizePixel = 0
@@ -6337,6 +6476,9 @@ trackConn(UserInputService.InputBegan:Connect(function(input)
 		local insideModal = isPointInGui(uiSettingsModal, pos)
 		local insideBtn = settingsBtn ~= nil and isPointInGui(settingsBtn, pos)
 		local insidePicker = accentColorPicker.IsOpen() and isPointInGui(accentColorPicker.Popover, pos)
+		if Library._pickerJustClosed then
+			return
+		end
 		if not insideModal and not insideBtn and not insidePicker then
 			setUiSettingsOpen(false)
 		end
@@ -6565,6 +6707,11 @@ function Library:Unload()
 		end)
 	end
 	table.clear(Library.Connections)
+	table.clear(Library.Toggles)
+	table.clear(Library.Options)
+	table.clear(accentGradients)
+	table.clear(accentContrastVisuals)
+	table.clear(accentCheckVisuals)
 	if screenGui then
 		screenGui:Destroy()
 	end
