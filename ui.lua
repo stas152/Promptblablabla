@@ -935,6 +935,10 @@ local toastOrder = 0
 local activeToastSlot: Frame? = nil
 
 function Library:Notify(textOrOpts: string | { [string]: any }, durationOrType: (number | string)?, maybeType: string?)
+	if Library.Unloaded then
+		return nil
+	end
+
 	local text = ""
 	local toastType = "info"
 	local duration = 2.6
@@ -3519,13 +3523,9 @@ function createKeybind(
 
 	return {
 		Instance = row,
-		SetKey = function(_, k)
-			widget.SetKey(k)
-		end,
+		SetKey = widget.SetKey,
 		GetKey = widget.GetKey,
-		SetMode = function(_, m)
-			widget.SetMode(m)
-		end,
+		SetMode = widget.SetMode,
 		GetMode = widget.GetMode,
 		IsActive = widget.IsActive,
 		SetMenuOpen = widget.SetMenuOpen,
@@ -3866,6 +3866,8 @@ function createColorpicker(
 		):Play()
 	end
 
+	local draggingArea = false
+	local draggingHue = false
 	local setOpen: (boolean) -> ()
 	local function closeSelf()
 		setOpen(false)
@@ -3993,9 +3995,6 @@ function createColorpicker(
 		setOpen(not isOpen)
 	end)
 
-	local draggingArea = false
-	local draggingHue = false
-
 	local function updateAreaFromPos(pos: Vector2)
 		local size = areaBtn.AbsoluteSize
 		if size.X <= 0 or size.Y <= 0 then
@@ -4065,6 +4064,12 @@ function createColorpicker(
 		end
 	end)
 
+	-- Release color picker drag state if the window loses focus
+	local focusLostConn = UserInputService.WindowFocusReleased:Connect(function()
+		draggingArea = false
+		draggingHue = false
+	end)
+
 	item.Destroying:Connect(function()
 		if activePopupClose == closeSelf then
 			activePopupClose = nil
@@ -4075,6 +4080,7 @@ function createColorpicker(
 		inputChangedConn:Disconnect()
 		inputEndedConn:Disconnect()
 		outsideClickConn:Disconnect()
+		focusLostConn:Disconnect()
 		popover:Destroy()
 	end)
 
@@ -4521,6 +4527,7 @@ local function createDropdownBase(
 	menu.BorderSizePixel = 0
 	menu.ScrollBarThickness = 2
 	menu.ScrollBarImageColor3 = Color3.fromHex("#3a3a3a")
+	menu.ScrollBarImageTransparency = 1
 	menu.ScrollingDirection = Enum.ScrollingDirection.Y
 	menu.CanvasSize = UDim2.fromScale(0, 0)
 	menu.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -4674,6 +4681,7 @@ local function createDropdownBase(
 			TweenService:Create(menu, menuInfo, {
 				Position = UDim2.new(0, 0, 1, 3),
 				BackgroundTransparency = 0,
+				ScrollBarImageTransparency = 0,
 			}):Play()
 			TweenService:Create(menuStroke, menuInfo, { Transparency = 0 }):Play()
 			TweenService:Create(menuScale, menuInfo, { Scale = 1 }):Play()
@@ -4703,6 +4711,7 @@ local function createDropdownBase(
 			local closeTween = TweenService:Create(menu, menuInfo, {
 				Position = UDim2.new(0, 0, 1, -3),
 				BackgroundTransparency = 1,
+				ScrollBarImageTransparency = 1,
 			})
 			closeTween:Play()
 			TweenService:Create(menuStroke, menuInfo, { Transparency = 1 }):Play()
