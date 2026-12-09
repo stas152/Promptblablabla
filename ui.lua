@@ -1349,14 +1349,14 @@ local titleLayout = Instance.new("UIListLayout")
 titleLayout.FillDirection = Enum.FillDirection.Vertical
 titleLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 titleLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
-titleLayout.Padding = UDim.new(0, 3)
+titleLayout.Padding = UDim.new(0, 0)
 titleLayout.SortOrder = Enum.SortOrder.LayoutOrder
 titleLayout.Parent = titlebar
 
 local titleMain = Instance.new("TextLabel")
 titleMain.Name = "TitleMain"
 titleMain.LayoutOrder = 1
-	titleMain.Size = UDim2.new(1, 0, 0, 20)
+	titleMain.Size = UDim2.new(1, 0, 0, 19)
 titleMain.BackgroundTransparency = 1
 titleMain.Text = config.Title or "Astra"
 titleMain.TextColor3 = COLORS.Title
@@ -1369,7 +1369,7 @@ titleMain.Parent = titlebar
 local titleSub = Instance.new("TextLabel")
 titleSub.Name = "TitleSub"
 titleSub.LayoutOrder = 2
-	titleSub.Size = UDim2.new(1, 0, 0, 13)
+	titleSub.Size = UDim2.new(1, 0, 0, 12)
 titleSub.BackgroundTransparency = 1
 titleSub.Text = config.SubTitle or "Universal"
 titleSub.TextColor3 = COLORS.Subtitle
@@ -1596,7 +1596,7 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 	local iconLabel = Instance.new("ImageLabel")
 	iconLabel.Name = "Icon"
 	iconLabel.LayoutOrder = 1
-	iconLabel.Size = UDim2.fromOffset(14, 14)
+	iconLabel.Size = UDim2.fromOffset(16, 16)
 	iconLabel.BackgroundTransparency = 1
 	iconLabel.Visible = hasIcon
 	iconLabel.Image = resolvedIcon
@@ -1629,7 +1629,7 @@ function Window:AddTab(name: string, iconSource: (string | number)?)
 	local label = Instance.new("TextLabel")
 	label.Name = "Label"
 	label.LayoutOrder = 2
-	label.Size = if hasIcon then UDim2.new(1, -22, 1, 0) else UDim2.fromScale(1, 1)
+	label.Size = if hasIcon then UDim2.new(1, -24, 1, 0) else UDim2.fromScale(1, 1)
 	label.BackgroundTransparency = 1
 	label.Text = name
 	label.TextColor3 = Color3.new(1, 1, 1)
@@ -2093,7 +2093,7 @@ settingsBtn = Instance.new("ImageButton")
 settingsBtn.Name = "SettingsBtn"
 settingsBtn.AnchorPoint = Vector2.new(1, 0.5)
 settingsBtn.Position = UDim2.fromScale(1, 0.5)
-settingsBtn.Size = UDim2.fromOffset(13, 13)
+settingsBtn.Size = UDim2.fromOffset(16, 16)
 settingsBtn.BackgroundTransparency = 1
 settingsBtn.AutoButtonColor = false
 settingsBtn.Image = SETTINGS_ICON
@@ -2780,7 +2780,7 @@ function createKeybindWidget(
 		checkHolder.Name = "Check"
 		checkHolder.AnchorPoint = Vector2.new(1, 0.5)
 		checkHolder.Position = UDim2.fromScale(1, 0.5)
-		checkHolder.Size = UDim2.fromOffset(10, 8)
+		checkHolder.Size = UDim2.fromOffset(11, 9)
 		checkHolder.BackgroundTransparency = 1
 		checkHolder.Parent = optBtn
 
@@ -3273,7 +3273,7 @@ function createCheckbox(parent: Instance, text: string, defaultValue: boolean?, 
 	checkWrap.Name = "Check"
 	checkWrap.AnchorPoint = Vector2.new(0.5, 0.5)
 	checkWrap.Position = UDim2.fromScale(0.5, 0.5)
-	checkWrap.Size = UDim2.fromOffset(9, 7)
+	checkWrap.Size = UDim2.fromOffset(11, 9)
 	checkWrap.BackgroundTransparency = 1
 	checkWrap.ZIndex = 2
 	checkWrap.Parent = box
@@ -4503,7 +4503,7 @@ local function createDropdownBase(
 
 	local selectedLabel = Instance.new("TextLabel")
 	selectedLabel.Name = "Selected"
-	selectedLabel.Size = UDim2.new(1, -15, 1, 0)
+	selectedLabel.Size = UDim2.new(1, -16, 1, 0)
 	selectedLabel.BackgroundTransparency = 1
 	selectedLabel.Text = ""
 	selectedLabel.TextColor3 = COLORS.DropdownText
@@ -4518,7 +4518,7 @@ local function createDropdownBase(
 	arrowImg.Name = "Arrow"
 	arrowImg.AnchorPoint = Vector2.new(1, 0.5)
 	arrowImg.Position = UDim2.fromScale(1, 0.5)
-	arrowImg.Size = UDim2.fromOffset(9, 6)
+	arrowImg.Size = UDim2.fromOffset(10, 10)
 	arrowImg.BackgroundTransparency = 1
 	arrowImg.Image = CHEVRON_DOWN_ICON
 	arrowImg.ImageColor3 = COLORS.DropdownArrow
@@ -4791,7 +4791,7 @@ local function createDropdownBase(
 		checkHolder.Name = "Check"
 		checkHolder.AnchorPoint = Vector2.new(1, 0.5)
 		checkHolder.Position = UDim2.fromScale(1, 0.5)
-		checkHolder.Size = UDim2.fromOffset(10, 8)
+		checkHolder.Size = UDim2.fromOffset(11, 9)
 		checkHolder.BackgroundTransparency = 1
 		checkHolder.Parent = optBtn
 
@@ -6052,7 +6052,7 @@ if X_ICON ~= "" and X_ICON ~= "rbxassetid://0" then
 	closeImg.Name = "Icon"
 	closeImg.AnchorPoint = Vector2.new(0.5, 0.5)
 	closeImg.Position = UDim2.fromScale(0.5, 0.5)
-	closeImg.Size = UDim2.fromOffset(11, 11)
+	closeImg.Size = UDim2.fromOffset(14, 14)
 	closeImg.BackgroundTransparency = 1
 	closeImg.Image = X_ICON
 	closeImg.ImageColor3 = COLORS.CloseBtn
@@ -6452,7 +6452,7 @@ notifyImpl = function(text: string, toastType: string?, duration: number?)
 	local iconWrap = Instance.new("Frame")
 	iconWrap.Name = "Icon"
 	iconWrap.LayoutOrder = 1
-	iconWrap.Size = UDim2.fromOffset(14, 14)
+	iconWrap.Size = UDim2.fromOffset(16, 16)
 	iconWrap.BackgroundTransparency = 1
 	iconWrap.BorderSizePixel = 0
 	iconWrap.Parent = toast
